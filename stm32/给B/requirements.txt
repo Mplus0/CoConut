@@ -1,0 +1,4 @@
+# 视觉参考程序依赖；需另行配置摄像头和串口
+opencv-python
+pyserial
+Flask

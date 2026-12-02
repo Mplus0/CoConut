@@ -1,0 +1,38 @@
+# Keil 构建目录
+Objects/
+Listings/
+# 本机界面布局、调试会话及临时文件
+*.uvguix.*
+*.uvgui.*
+*.bak
+*.tmp
+*.orig
+*.rej
+JLinkLog.txt
+JLinkSettings.ini
+# 编译输出（源码目录、DebugConfig 和 RTE 配置可正常跟踪）
+*.o
+*.d
+*.crf
+*.axf
+*.hex
+*.bin
+*.elf
+*.map
+*.lst
+*.dep
+*.iex
+*.lnp
+*.build_log.htm
+*.log
+# Python 环境与缓存
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+# 编辑器和操作系统
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

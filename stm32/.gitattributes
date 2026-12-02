@@ -1,0 +1,17 @@
+# 文本入库统一为 LF；Keil 工程在工作区使用 CRLF
+* text=auto
+*.c        text eol=lf
+*.h        text eol=lf
+*.s        text eol=lf
+*.md       text eol=lf
+*.py       text eol=lf
+*.txt      text eol=lf
+*.uvprojx  text eol=crlf
+*.uvoptx   text eol=crlf
+*.scvd     text eol=crlf
+*.dbgconf  text eol=crlf
+# 固件和库作为二进制处理
+*.bin      binary
+*.axf      binary
+*.o        binary
+*.lib      binary
