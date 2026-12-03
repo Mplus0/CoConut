@@ -336,7 +336,7 @@
               <MiscControls></MiscControls>
               <Define>USE_STDPERIPH_DRIVER</Define>
               <Undefine></Undefine>
-              <IncludePath>.\Start;.\Library;.\User;.\Hardware</IncludePath>
+              <IncludePath>.\Start;.\Library;.\User;.\Hardware;.\App</IncludePath>
             </VariousControls>
           </Cads>
           <Aads>
@@ -676,14 +676,14 @@
           <GroupName>Hardware</GroupName>
           <Files>
             <File>
-              <FileName>bsp_time.c</FileName>
+              <FileName>timebase.c</FileName>
               <FileType>1</FileType>
-              <FilePath>.\Hardware\bsp_time.c</FilePath>
+              <FilePath>.\Hardware\timebase.c</FilePath>
             </File>
             <File>
-              <FileName>bsp_time.h</FileName>
+              <FileName>timebase.h</FileName>
               <FileType>5</FileType>
-              <FilePath>.\Hardware\bsp_time.h</FilePath>
+              <FilePath>.\Hardware\timebase.h</FilePath>
             </File>
             <File>
               <FileName>motor.c</FileName>
@@ -706,44 +706,59 @@
               <FilePath>.\Hardware\encoder.h</FilePath>
             </File>
             <File>
-              <FileName>pid.c</FileName>
+              <FileName>uart.c</FileName>
               <FileType>1</FileType>
-              <FilePath>.\Hardware\pid.c</FilePath>
+              <FilePath>.\Hardware\uart.c</FilePath>
             </File>
             <File>
-              <FileName>pid.h</FileName>
+              <FileName>uart.h</FileName>
               <FileType>5</FileType>
-              <FilePath>.\Hardware\pid.h</FilePath>
+              <FilePath>.\Hardware\uart.h</FilePath>
             </File>
+            <File>
+              <FileName>board_config.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Hardware\board_config.h</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>App</GroupName>
+          <Files>
             <File>
               <FileName>chassis.c</FileName>
               <FileType>1</FileType>
-              <FilePath>.\Hardware\chassis.c</FilePath>
-            </File>
-            <File>
-              <FileName>voice.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>.\Hardware\voice.c</FilePath>
+              <FilePath>.\App\chassis.c</FilePath>
             </File>
             <File>
               <FileName>chassis.h</FileName>
               <FileType>5</FileType>
-              <FilePath>.\Hardware\chassis.h</FilePath>
+              <FilePath>.\App\chassis.h</FilePath>
             </File>
             <File>
-              <FileName>link.c</FileName>
+              <FileName>pid.c</FileName>
               <FileType>1</FileType>
-              <FilePath>.\Hardware\link.c</FilePath>
+              <FilePath>.\App\pid.c</FilePath>
             </File>
             <File>
-              <FileName>link.h</FileName>
+              <FileName>pid.h</FileName>
               <FileType>5</FileType>
-              <FilePath>.\Hardware\link.h</FilePath>
+              <FilePath>.\App\pid.h</FilePath>
             </File>
             <File>
-              <FileName>robot_config.h</FileName>
+              <FileName>protocol.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\App\protocol.c</FilePath>
+            </File>
+            <File>
+              <FileName>protocol.h</FileName>
               <FileType>5</FileType>
-              <FilePath>.\Hardware\robot_config.h</FilePath>
+              <FilePath>.\App\protocol.h</FilePath>
+            </File>
+            <File>
+              <FileName>app_config.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\App\app_config.h</FilePath>
             </File>
           </Files>
         </Group>

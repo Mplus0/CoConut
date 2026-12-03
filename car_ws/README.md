@@ -1,83 +1,60 @@
-# X3 小车循迹与网页调试
+# RDK X3 上位机
 
-整理自板端 `/home/sunrise/car_vision_web.py`，日期：2026-12-02。主程序内容与原文件完全一致。
+这是普通Python工程，不使用ROS。X3负责视觉、语音、比赛状态机、目标轮速和调试。
 
-## 项目文件
+## 模块
 
-- `car_vision_web.py`：唯一应用源码，包含摄像头采集、循迹识别、串口发送和 Flask 视频流服务。
-- `requirements.txt`：四个直接依赖，版本与本次检查时板端已安装版本一致。
-- `.gitignore`：忽略 Python 缓存、虚拟环境、日志和编辑器临时文件。
-- `README.md`：代码功能、硬件依赖、通信协议和现有行为说明。
+| 文件 | 内容 | 状态 |
+|---|---|---|
+| `main.py` | 组装与主循环 | 占位，仅--check可执行，无硬件操作 |
+| `config.yaml` | 设备、视觉、控制参数 | 视觉配置加载/校验已实现；其余配置仍待接入 |
+| `camera.py` | 后台最新原始画面与时间戳 | 接口占位 |
+| `vision.py` | 近/远车道、方向趋势、终点候选 | 连续双边内沿跟踪、中线点列已实现，实车待标定 |
+| `controller.py` | 偏差转左右轮速 | 数据接口与实现占位 |
+| `mission.py` | 起步、行驶、接管、冲线、停车 | 状态枚举与实现占位 |
+| `serial_link.py` | 底盘新轮速协议 | 接口占位 |
+| `voice.py` | 语音模块通信与事件 | 原AA55命令协议编解码可用；串口/播报映射待接 |
+| `debug_web.py` | 最新快照旁路展示 | 接口占位 |
+| `speech/` | 后续ASR、LLM意图、TTS扩展位置 | 仅职责说明，本次不实现 |
+| `tools/vision_acceptance.py` | 浏览器视觉人工验收 | 已实现三路画面、状态、统计、截图 |
+| `tools/camera_preview.py` | 独立MJPEG预览 | 原camera_stream工具重命名，逻辑保留 |
+| `tools/replay.py` | 图片/视频回放、相机独立视觉检查 | 已实现叠加图/AVI/JSONL输出，不连接底盘 |
+| `tools/serial_test.py` | 新底盘协议测试 | 占位 |
 
-## 依赖关系
+未实现接口显式抛出NotImplementedError，不默认生成正常识别或已执行状态。
+LaneTracker已实现由下向上连续跟踪两侧内沿、输出中线点列和近远偏差，包含单侧推算有效期、空间/时间约束与长缺口停止。旧轮廓函数保留供比较，不用于主检测流程。锐角通过、真实位姿、终点确认和整车控制尚未实现。
 
-主程序导入 Python 标准库 time，以及 cv2、serial、numpy、flask。
-对应安装包为 opencv-python、pyserial、numpy、Flask。
-time 和 numpy 在当前源码中没有被显式使用，但本次保留原导入。
+## 命令
 
-没有导入其他本地 Python 文件，没有读取模型、标定文件、图片、HTML 模板或外部配置文件。
-因此 car_vision.py、car_vision_new.py、vision_core.py、web_cam.py 以及摄像头测试脚本不属于本程序的启动依赖，未纳入本项目。
-
-检查了用户目录内常见 .sh/.service/.desktop/.conf 文件、/etc/systemd/system、/etc/rc.local、/etc/cron.d 和当前用户 crontab，没有发现引用本程序的启动配置。本目录不提供启动脚本。
-
-## 环境与入口
-
-检查到的板端环境为 Linux aarch64、Python 3.10.12。
-入口文件是 car_vision_web.py，可直接使用 `python3 car_vision_web.py` 运行。
-依赖可通过 `python3 -m pip install -r requirements.txt` 安装；本次未重新安装或验证全新环境。
-requirements.txt 只固定直接依赖，不是完整的传递依赖锁文件。
-
-硬件和系统依赖：
-
-- 摄像头：固定使用 V4L2 的编号 8，即 /dev/video8，请求分辨率 640×480。
-- 串口：/dev/ttyUSB0，115200 波特率，timeout=0.1 秒。
-- 运行用户需要摄像头和串口权限；当前 sunrise 已属于 video、dialout 组。
-- TCP 5000 端口须空闲，并可由浏览器访问。
-- STM32 固件须支持下述六字节协议，固件未包含在本项目中。
-
-Flask 监听 0.0.0.0:5000。根路由直接返回 MJPEG 视频流，没有独立 HTML 页面。
-浏览器访问 `http://<X3板IP>:5000/`；本次连接地址为 `http://10.119.47.141:5000/`。
-
-## 代码结构和处理流程
-
-1. 模块加载时创建 Flask app，尝试打开串口，并打开摄像头。
-2. generate_frames() 持续读取画面，截取第 240 行以下区域作为 ROI。
-3. 对 ROI 灰度化、5×5 高斯模糊，再以阈值 60 反向二值化。
-4. 选择最大的外轮廓，轮廓面积必须大于 100。
-5. 普通循迹时，以画面宽度 1/4 处为目标，计算目标位置减去黑块重心位置的偏差。
-6. 将偏差限制在 ±200，按新值 0.7、历史值 0.3 平滑。
-7. 若外接矩形面积大于 4000、宽高比大于 3，连续满足 3 帧则判定直角，发送特殊值 888。
-8. 发送串口指令，绘制识别框、转向值和目标参考线，再编码为 JPEG 输出。
-9. video_feed() 将生成器接到根路由；文件作为主程序运行时启动 Flask 服务。
-
-顶部配置项包括 THRESHOLD_VALUE、ROI_Y_START、MIN_AREA、SERIAL_PORT、BAUD_RATE、MAX_TURN。
-摄像头编号和分辨率直接写在 VideoCapture 和 cap.set 调用中。
-
-## 串口协议
-
-每帧共 **6 字节**：
-
-```text
-AA  VALUE_H  VALUE_L  00  00  55
+```sh
+python3 main.py --check
+python3 -m pip install -r requirements.txt
+python3 tools/camera_preview.py --camera 8 --port 5001
 ```
 
-- 普通 VALUE 为平滑后的像素位置偏差，不是角度×10。
-- VALUE 使用高字节在前的 16 位编码；负值加 65536，按二进制补码发送。
-- 直角特殊值为 888，对应 AA 03 78 00 00 55。
-- 零转向帧为 AA 00 00 00 00 55，源码没有规定它代表停车。
-- 没有校验和、应答或固定发送周期，发送频率受采集、处理和视频流消费速度影响。
+预览地址：`http://<X3-IP>:5001/`。预览不发串口；正式采集接入后不要让预览与主程序争用摄像头。
+默认运行`python3 main.py`会明确退出，当前没有可用控车命令。
+依赖沿用原X3的直接依赖，新增PyYAML用于视觉配置加载；本机不代表已复现板端环境。
 
-协议与旧版 car_vision.py 的四字节协议不同，后续开发须核对 STM32 接收实现。
+## 接入约定
 
-## 当前行为与后续开发注意点
+- 摄像头后台线程、主控制循环、调试网页分开；浏览器断开不影响控制。
+- 只有main创建硬件对象；导入任何模块都不打开摄像头或串口。
+- mission是唯一任务决策入口，voice只产生语音事件和执行播报。
+- 语音串口与底盘串口分别配置；原语音04=变速跑、05=龟速，不能直接当作恢复巡航。
+- 未来LLM输出受限意图交给mission，模型等待不阻塞控车，不直接输出PWM。
+- 原car_vision_web.py及整机视觉参考脚本已拆分，旧控车入口不保留。
 
-- 浏览器请求根路由后才进入持续识别、串口发送循环，没有独立后台控制循环。
-- 每个浏览器连接创建一个生成器，但摄像头、串口及转向状态为全局共享，当前应使用一个观看连接。
-- 串口打开失败会静默进入纯视觉模式，没有重连机制。
-- 摄像头读帧失败会立即重试，没有延时或失败退出。
-- 丢线时保持上次转向，没有丢线停车逻辑。
-- 浏览器断开或终端 Ctrl+C 退出时，没有专用停车指令或显式硬件资源清理。
-- 当前使用 Flask 自带服务，没有认证。
-- 没有命令行参数解析，不支持 --dry。
+## 双边界视觉独立开发
 
-本次只整理文件、检查语法及依赖，未启动摄像头或发送控车指令。
+使用方式、结果字段和限制见[视觉开发说明](../docs/vision.md)。
+
+```sh
+python3 tools/replay.py --input data/videos/test.mp4 --output data/videos/overlay.avi --jsonl data/logs/vision.jsonl
+python3 tools/replay.py --camera 8 --max-frames 600 --output data/videos/overlay.avi --raw-output data/videos/raw.avi --jsonl data/logs/vision.jsonl
+python3 -m unittest discover -s tests -v
+```
+
+不加--display也能处理并保存画面；带桌面OpenCV时可加--display，按q退出。
+
+浏览器人工验收：`python3 tools/vision_acceptance.py --camera 8 --port 5002`，打开`http://<X3-IP>:5002/`。[场景与通过标准](../docs/vision_acceptance.md)。

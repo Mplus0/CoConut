@@ -1,2 +1,1 @@
-# 串口模拟器依赖；不参与 STM32 固件编译
-pyserial
+pyserial==3.5

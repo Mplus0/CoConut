@@ -2,7 +2,7 @@
 #define __ENCODER_H
 
 #include "stm32f10x.h"
-#include "robot_config.h"   /* ENCODER_DEBUG_TOTAL 等宏在这里 */
+#include "board_config.h"   /* ENCODER_DEBUG_TOTAL 等宏在这里 */
 
 #define ENC_LEFT    0
 #define ENC_RIGHT   1
@@ -15,7 +15,7 @@ int16_t Encoder_GetDelta(uint8_t id);
 
 #if ENCODER_DEBUG_TOTAL
 /* 标定用累计计数：手转轮子 N 圈，值 / N = 输出轴一圈的计数 = CPR × 减速比。
- * 对应 robot_config.h 里的 ENCODER_DEBUG_TOTAL 开关。 */
+ * 对应 board_config.h 里的 ENCODER_DEBUG_TOTAL 开关。 */
 extern volatile int32_t g_enc_total_l;
 extern volatile int32_t g_enc_total_r;
 #endif

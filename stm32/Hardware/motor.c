@@ -1,10 +1,10 @@
 #include "motor.h"
-#include "robot_config.h"
+#include "board_config.h"
 
 /**
   * 文件：motor.c
   * 功能：TB6612 电机驱动（2 路 PWM + 4 个方向脚），对外只暴露"带符号占空比"
-  * 说明：占空比 +1800 = 正转半速，-1800 = 反转半速，0 = 短路制动
+  * 说明：带符号PWM；0按配置短路制动。机械停稳时间仍须实测。
   */
 
 /**
@@ -50,8 +50,8 @@ static void Motor_PwmSet(uint8_t ID, uint16_t Value)
   *             IN1 IN2 结果
   *              1   0  正转（速度由 PWM 决定）
   *              0   1  反转
-  *              0   0  短路制动（电机两端被短接，停得快）
-  *              1   1  刹车（本工程不用）
+  *              0   0  结合PWM/STBY查真值表，不单独据此认定制动
+  *              1   1  短路制动（STBY高）
   */
 static void Motor_ApplyDuty(uint8_t ID,
                             GPIO_TypeDef *IN1_GPIOx, uint16_t IN1_Pin,
@@ -60,7 +60,9 @@ static void Motor_ApplyDuty(uint8_t ID,
 {
     uint16_t Duty_Abs;   /* 占空比的绝对值，PWM 只认大小，方向由 IN 脚决定 */
 
-    /* 电机线接反了就在这里整体翻号，改配置宏即可，不用拆线 */
+    /* 先限幅再翻号，避免int16最小值取负后溢出。 */
+    if (Duty > (int16_t)MOTOR_PWM_MAX)    { Duty =  (int16_t)MOTOR_PWM_MAX; }
+    if (Duty < (int16_t)(-MOTOR_PWM_MAX)) { Duty = (int16_t)(-MOTOR_PWM_MAX); }
     if (Invert != 0u)
     {
         Duty = (int16_t)(-Duty);
@@ -86,11 +88,14 @@ static void Motor_ApplyDuty(uint8_t ID,
     }
     else
     {
-        /* 占空比 0：两个方向脚都拉低 = 短路制动，不会慢慢滑行。
-         * 如果只把 PWM 设成 0 而 IN 保持"正转"状态，电机两端是悬空的，
-         * 车会靠惯性往前溜——赛道上多溜 10cm 可能就冲出边界了 */
+        /* TB6612真值表：STBY高、IN1=IN2高时，PWM任意，输出短路制动。 */
+#if MOTOR_STOP_BRAKE
+        GPIO_SetBits(IN1_GPIOx, IN1_Pin);
+        GPIO_SetBits(IN2_GPIOx, IN2_Pin);
+#else
         GPIO_ResetBits(IN1_GPIOx, IN1_Pin);
         GPIO_ResetBits(IN2_GPIOx, IN2_Pin);
+#endif
         Duty_Abs = 0u;
     }
 
@@ -161,7 +166,7 @@ void Motor_Init(void)
 /**
   * 函    数：Motor_SetDuty
   * 功    能：同时设置左右轮的带符号占空比
-  * 参    数：Left / Right，范围 -3599 ~ +3599，0 = 短路制动
+  * 参    数：Left / Right为底层通道顺序，范围±3599，0按配置制动
   * 返 回 值：无
   * 注意事项：chassis.c 每 10ms 调一次
   */
@@ -204,7 +209,7 @@ void Motor_SetDutySingle(uint8_t ID, int16_t Duty)
 
 /**
   * 函    数：Motor_Stop
-  * 功    能：立即停车：占空比 0 -> 两个 IN 都被拉低 -> 短路制动
+  * 功    能：两通道停止，默认IN1=IN2高、PWM=0短路制动
   * 参    数：无
   * 返 回 值：无
   */

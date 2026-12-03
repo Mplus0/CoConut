@@ -1,5 +1,5 @@
 #include "encoder.h"
-#include "robot_config.h"
+#include "board_config.h"
 
 /**
   * 文件：encoder.c

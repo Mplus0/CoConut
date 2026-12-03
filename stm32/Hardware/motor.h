@@ -12,7 +12,7 @@ void Motor_SetDuty(int16_t left, int16_t right);
 /* 单轮调速，调试点动测试用：id = 0 左轮，1 右轮 */
 void Motor_SetDutySingle(uint8_t id, int16_t duty);
 
-/* 主动刹车：IN1 = IN2 = 0，电机两端短接，比"不给 PWM"停得快 */
+/* 默认IN1=IN2=1、PWM=0短路制动；STBY须高，机械停稳时间须核验。 */
 void Motor_Stop(void);
 
 #endif /* __MOTOR_H */
