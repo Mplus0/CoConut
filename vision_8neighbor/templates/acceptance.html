@@ -1,0 +1,60 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>循迹算法离线验收</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#111820;color:#e5edf3}body{max-width:1500px;margin:24px auto;padding:0 18px}h1{font-size:26px}a{color:#75d2ed;margin-right:16px}button,select,input,textarea{font:inherit;background:#233342;color:inherit;border:1px solid #506474;border-radius:5px;padding:7px}button{cursor:pointer}button:hover{background:#34566b}.toolbar{position:sticky;top:0;background:#15232ff2;padding:12px;border:1px solid #394b58;z-index:2}#position{width:100%;padding:0}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px;margin:16px 0}section{background:#1b2935;padding:12px;border-radius:7px}h2{font-size:18px;margin:0 0 10px}video,img{width:100%;display:block;background:#080c10}pre{font:14px/1.65 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}textarea{width:90%;min-height:65px}small{color:#b2c4ce}#save-status{color:#87e6c2}summary{cursor:pointer;padding:12px;background:#233342}.still{display:none}#frame-number{width:85px}.badge{padding:4px 8px;background:#294858;border-radius:4px}#error{color:#ffb1a1}
+</style>
+<body data-algorithm="{{ algorithm }}" data-frames="{{ frames }}" data-fps="{{ fps }}">
+<h1 id="title">循迹算法离线验收</h1>
+<nav><a href="/eight">八邻域算法</a><a href="/current">当前正式算法</a><a href="/both">同步对比</a><a href="/download/report.json">完整统计</a><a href="/download/frames.csv">八邻域逐帧CSV</a><a href="/download/baseline.jsonl">正式算法逐帧数据</a></nav>
+<p><small>同一录像、同一帧号。暂停时显示精确帧截图；播放时同步两路视频。青色为参考路径，红/蓝为边界，灰色边界为被剔除的重复追踪。地面毫米尺度未标定。</small></p>
+<div class="toolbar"><div class="row"><button id="play">播放 / 暂停</button><button data-step="-10">−10帧</button><button data-step="-1">上一帧</button><button data-step="1">下一帧</button><button data-step="10">+10帧</button><label>帧 <input id="frame-number" type="number" min="0" value="0"></label><span id="clock" class="badge"></span><select id="failures"><option value="">定位连续丢线区间</option></select></div><input id="position" type="range" min="0" max="{{ frames-1 }}" value="0"><div id="error"></div></div>
+<div class="cards" id="main-panels"></div>
+<details open><summary>原图、边界点、拐点与鸟瞰</summary><div class="cards" id="diagnostics"></div></details>
+<details><summary>算法耗时与参考可用性</summary><pre id="report"></pre></details>
+<section><h2>记录人工验收</h2><div class="row"><select id="review-algorithm"><option value="eight">八邻域</option><option value="current">正式算法</option></select><select id="verdict"><option value="uncertain">待确认</option><option value="pass">通过</option><option value="fail">失败</option></select><button id="save">保存当前帧备注</button><a href="/download/manual-review.jsonl">导出验收记录</a></div><textarea id="note" placeholder="例如：边界跟踪正确，但入弯轨迹方向错误；近区参考不足……"></textarea><p id="save-status"></p></section>
+<script>
+const mode=document.body.dataset.algorithm,total=+document.body.dataset.frames,fps=+document.body.dataset.fps;
+const selected=mode==='both'?['current','eight']:[mode],names={eight:'八邻域算法',current:'当前正式算法'};
+let index=0,playing=false,requestId=0,lastRefresh=0,jpegPlayback=false,jpegTimer=null;
+document.querySelector('#title').textContent=mode==='both'?'同步对比验收':names[mode]+' · 离线验收';
+document.querySelector('#frame-number').max=total-1;document.querySelector('#review-algorithm').value=mode==='current'?'current':'eight';
+const main=document.querySelector('#main-panels'),diagnostics=document.querySelector('#diagnostics');
+for(const key of selected){main.insertAdjacentHTML('beforeend',`<section><h2>${names[key]}</h2><video preload="metadata" muted playsinline data-key="${key}" src="/media/${key}/trajectory"></video><img class="still" id="still-${key}" alt="精确帧标注"><pre id="metrics-${key}"></pre></section>`);}
+const views=[['raw','raw','原始画面'],...selected.flatMap(key=>key==='eight'?[['eight','boundaries','左右边界'],['eight','corners','八邻域点与拐点'],['eight','birdseye','八邻域鸟瞰']]:[['current','mask','正式算法二值图'],['current','birdseye','正式算法鸟瞰']])];
+for(const [key,kind,label] of views)diagnostics.insertAdjacentHTML('beforeend',`<section><h2>${label}</h2><img data-frame-key="${key}" data-kind="${kind}" alt="${label}"></section>`);
+const videos=[...document.querySelectorAll('video')],master=videos[0];
+const fmt=(n,d=1)=>n===undefined||n===null?'—':Number(n).toFixed(d);
+function metric(r,key){const length=key==='eight'?r.observed_length_mm:r.reference_length_mm;return [
+ `模式：${r.mode} ｜ 当前方向证据：${r.observed_turn||'—'} ｜ 记忆：${r.turn_memory||'—'}`,
+ `路径可用：${r.reference_path_valid} ｜ 近区：${r.near_valid} ｜ 远区：${r.far_valid}`,
+ `可观测路径：${fmt(length)} mm ｜ 质量：${fmt(r.confidence,2)} ｜ 来源：${r.boundary_mode||r.reference_source||'—'}`,
+ `终点候选：${r.finish_candidate} ｜ 确认：${r.finish_confirmed} ｜ 事件：${r.finish_event}`,
+ key==='eight'?`左/右点数：${r.left_count}/${r.right_count} ｜ 停止：${r.left_stop} / ${r.right_stop}`:`控制参考充分：${r.control_reference_valid} ｜ 有效前视：${fmt(r.effective_lookahead_mm)} mm`,
+ `算法：${fmt(r.algorithm_ms||r.timing_ms?.algorithm,2)} ms ｜ 原因：${r.reason}`].join('\n');}
+async function refresh(){const id=++requestId;document.querySelector('#clock').textContent=`${index}/${total-1} · ${fmt(index/fps,3)} 秒`;
+ document.querySelector('#position').value=index;document.querySelector('#frame-number').value=index;
+ for(const key of selected){fetch(`/api/record/${key}/${index}`).then(r=>r.json()).then(r=>{if(id===requestId)document.querySelector(`#metrics-${key}`).textContent=metric(r,key);}).catch(e=>document.querySelector('#error').textContent=e.message);}
+ if(!playing||jpegPlayback)for(const key of selected)document.querySelector(`#still-${key}`).src=`/api/frame/${key}/trajectory/${index}.jpg`;
+ for(const image of document.querySelectorAll('[data-frame-key]'))image.src=`/api/frame/${image.dataset.frameKey}/${image.dataset.kind}/${index}.jpg`;
+}
+function stills(on){for(const video of videos)video.style.display=on?'none':'block';for(const image of document.querySelectorAll('.still'))image.style.display=on?'block':'none';}
+function seek(frame){if(jpegTimer)clearInterval(jpegTimer);jpegTimer=null;jpegPlayback=false;playing=false;for(const v of videos)v.pause();index=Math.max(0,Math.min(total-1,Math.round(frame)));for(const v of videos)v.currentTime=(index+.5)/fps;stills(true);refresh();}
+for(const b of document.querySelectorAll('[data-step]'))b.onclick=()=>seek(index+Number(b.dataset.step));
+document.querySelector('#position').oninput=e=>seek(+e.target.value);document.querySelector('#frame-number').onchange=e=>seek(+e.target.value);
+document.querySelector('#play').onclick=async()=>{
+ if(playing){seek(jpegPlayback?index:Math.floor(master.currentTime*fps));return;}
+ playing=true;stills(false);
+ try{for(const video of videos){video.currentTime=(index+.5)/fps;await video.play();}}
+ catch(e){for(const video of videos)video.pause();jpegPlayback=true;playing=true;stills(true);
+  document.querySelector('#error').textContent='使用JPEG抽样播放（5fps）；暂停后可逐帧检查。生成MP4可获得完整视频播放。';
+  jpegTimer=setInterval(()=>{index=Math.min(total-1,index+Math.max(1,Math.round(fps/5)));refresh();if(index===total-1)seek(index);},200);
+ }
+};
+master.ontimeupdate=()=>{if(!playing)return;index=Math.min(total-1,Math.floor(master.currentTime*fps));for(const v of videos.slice(1))if(Math.abs(v.currentTime-master.currentTime)>.09)v.currentTime=master.currentTime;if(performance.now()-lastRefresh>180){lastRefresh=performance.now();refresh();}};
+master.onended=()=>seek(total-1);
+document.addEventListener('keydown',e=>{if(['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName))return;if(e.key==='ArrowLeft'){e.preventDefault();seek(index-1);}if(e.key==='ArrowRight'){e.preventDefault();seek(index+1);}});
+fetch('/api/report').then(r=>r.json()).then(r=>{document.querySelector('#report').textContent=JSON.stringify({device:r.device,eight:r.eight,baseline:r.baseline,audit:r.audit},null,2);const f=document.querySelector('#failures');for(const [key,s] of [['eight',r.eight],['current',r.baseline]])for(const span of s.missing_spans){const option=document.createElement('option');option.value=span.first;option.textContent=`${names[key]}：${span.first}–${span.last}帧（${span.frames}帧）`;f.append(option);}});
+document.querySelector('#failures').onchange=e=>{if(e.target.value!=='')seek(+e.target.value);};
+document.querySelector('#save').onclick=async()=>{const entry={algorithm:document.querySelector('#review-algorithm').value,frame:index,verdict:document.querySelector('#verdict').value,note:document.querySelector('#note').value};const response=await fetch('/api/reviews',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(entry)});const data=await response.json();document.querySelector('#save-status').textContent=response.ok?`已保存 ${names[entry.algorithm]} 第${index}帧验收备注`:data.error;};
+stills(true);refresh();
+</script></body></html>

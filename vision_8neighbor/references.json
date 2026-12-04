@@ -1,0 +1,161 @@
+[
+  {
+    "repository": "HaliFax-Desk/SmartCar21-Loongson",
+    "commit": "c5aecf69b44dd5525ccc8a2fe9a0d6d008db0dc1",
+    "license": "No applicable top-level/core-source license located; referenced concepts only, no copied implementation.",
+    "sources": [
+      {
+        "path": "LineDetect/Cpp_Code/FixStartRow.cpp",
+        "sha256": "fd2edde945fdc589e198df683c2b6d82ee2bfd3ec3347fcde3a37124d81c497f",
+        "reviewed_lines": [
+          [
+            276,
+            555
+          ]
+        ],
+        "url": "https://github.com/HaliFax-Desk/SmartCar21-Loongson/blob/c5aecf69b44dd5525ccc8a2fe9a0d6d008db0dc1/LineDetect/Cpp_Code/FixStartRow.cpp"
+      },
+      {
+        "path": "LineDetect/Python_Script/scripts/HALF_8Area.py",
+        "sha256": "412d5c7597d5bf86facae65474010dcf82d4f1831b0ffa3b098f8f46e22ec652",
+        "reviewed_lines": [
+          [
+            1,
+            135
+          ]
+        ],
+        "url": "https://github.com/HaliFax-Desk/SmartCar21-Loongson/blob/c5aecf69b44dd5525ccc8a2fe9a0d6d008db0dc1/LineDetect/Python_Script/scripts/HALF_8Area.py"
+      },
+      {
+        "path": "LineDetect/Python_Script/scripts/Turing_point.py",
+        "sha256": "6109e006aa157d1db3737bc5e9554e9e59aa831674666469ac5df9b1556c17bb",
+        "reviewed_lines": [
+          [
+            1,
+            145
+          ]
+        ],
+        "url": "https://github.com/HaliFax-Desk/SmartCar21-Loongson/blob/c5aecf69b44dd5525ccc8a2fe9a0d6d008db0dc1/LineDetect/Python_Script/scripts/Turing_point.py"
+      }
+    ]
+  },
+  {
+    "repository": "Loren-zzi/Loongson_SmartCar_2026",
+    "commit": "03d5bfe4612dbbfd1a14f4825e9b1ceab4614103",
+    "license": "No applicable top-level/core-source license located; referenced concepts only, no copied implementation.",
+    "sources": [
+      {
+        "path": "project/code/image_test.cpp",
+        "sha256": "934d7163e5c5d7a25a3a5ad807fe73833ec9b3895f6d6f9827ad94e30309f7b8",
+        "reviewed_lines": [
+          [
+            774,
+            1045
+          ],
+          [
+            2040,
+            2170
+          ],
+          [
+            2211,
+            2495
+          ],
+          [
+            2956,
+            3010
+          ]
+        ],
+        "url": "https://github.com/Loren-zzi/Loongson_SmartCar_2026/blob/03d5bfe4612dbbfd1a14f4825e9b1ceab4614103/project/code/image_test.cpp"
+      },
+      {
+        "path": "project/code/car_control.cpp",
+        "sha256": "24c4740cdce05730f433e7f1f870f52ef85336654513cab1b924f6cc47944cae",
+        "reviewed_lines": [
+          [
+            66,
+            131
+          ],
+          [
+            469,
+            540
+          ],
+          [
+            586,
+            654
+          ]
+        ],
+        "url": "https://github.com/Loren-zzi/Loongson_SmartCar_2026/blob/03d5bfe4612dbbfd1a14f4825e9b1ceab4614103/project/code/car_control.cpp"
+      },
+      {
+        "path": "project/code/speed_strategy.cpp",
+        "sha256": "5f15a77a539e2cd1084878d8c7699a3d72be17611ee30c12b7b8f7f48e772f5e",
+        "reviewed_lines": [
+          [
+            1,
+            60
+          ]
+        ],
+        "url": "https://github.com/Loren-zzi/Loongson_SmartCar_2026/blob/03d5bfe4612dbbfd1a14f4825e9b1ceab4614103/project/code/speed_strategy.cpp"
+      }
+    ]
+  },
+  {
+    "repository": "xuxwww/smtcgo",
+    "commit": "9cbc77dcd7040fe116c470d6572a731839bc1da2",
+    "license": "No applicable top-level/core-source license located; referenced concepts only, no copied implementation.",
+    "sources": [
+      {
+        "path": "src/find_line_lib/get_start_point.cpp",
+        "sha256": "ab0eeb345a816f84f197ab28758a78e446b1e1dce78378618ef3a4d476a2998b",
+        "reviewed_lines": [
+          [
+            1,
+            185
+          ]
+        ],
+        "url": "https://github.com/xuxwww/smtcgo/blob/9cbc77dcd7040fe116c470d6572a731839bc1da2/src/find_line_lib/get_start_point.cpp"
+      },
+      {
+        "path": "src/find_line_lib/skeleton.cpp",
+        "sha256": "3825956d173b663d975103c6284a4356c1a36fe41452c7af8c1ccc8cc341e3dd",
+        "reviewed_lines": [
+          [
+            1,
+            120
+          ]
+        ],
+        "url": "https://github.com/xuxwww/smtcgo/blob/9cbc77dcd7040fe116c470d6572a731839bc1da2/src/find_line_lib/skeleton.cpp"
+      }
+    ]
+  },
+  {
+    "repository": "LeviKing98/SmartCar",
+    "commit": "d443a2dae9dcf2f29031e7da05f1dc87f2bb3c25",
+    "license": "No applicable top-level/core-source license located; referenced concepts only, no copied implementation.",
+    "sources": [
+      {
+        "path": "ImageProcess.cs",
+        "sha256": "ba5fc51501e6e503dca97d87add232e1a71b2e3ba8e33d89ed1ef1e6e899f98c",
+        "reviewed_lines": [
+          [
+            582,
+            630
+          ],
+          [
+            995,
+            1041
+          ],
+          [
+            2100,
+            2290
+          ],
+          [
+            2880,
+            2995
+          ]
+        ],
+        "url": "https://github.com/LeviKing98/SmartCar/blob/d443a2dae9dcf2f29031e7da05f1dc87f2bb3c25/ImageProcess.cs"
+      }
+    ]
+  }
+]

@@ -1,0 +1,35 @@
+image:
+  width: 320
+  height: 240
+  threshold_mode: fixed
+  threshold: 85
+camera:
+  height_mm: 200
+  pitch_deg: 40
+  horizontal_fov_deg: 70
+  calibration_width: 640
+  calibration_height: 480
+  fx: null
+  fy: null
+  cx: null
+  cy: null
+track:
+  lane_width_mm: 350
+  black_width_mm: 50
+  learn_width: true
+  seed_rows: [0.94, 0.82, 0.70, 0.58, 0.46, 0.34]
+  max_trace_points: 768
+  max_ground_length_mm: 1100
+  resample_mm: 10
+  min_path_mm: 60
+  max_reference_mm: 600
+  near_lookahead_mm: 60
+  far_lookahead_mm: 180
+  curve_lookahead_mm: 120
+  confirm_frames: 2
+  finish_confirm_frames: 3
+  memory_s: 2.5
+ground:
+  grid_mm: 8
+  half_width_mm: 500
+  forward_mm: 900
