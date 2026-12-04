@@ -237,13 +237,13 @@ td,th{border:1px solid #4b5563;padding:8px;text-align:left}details{margin:20px 0
 <section id="ground-panel" hidden><h2>地面鸟瞰（前方朝上）</h2><img src="/stream/ground" alt="地面投影"><small>黑色＝观测黑区，白色＝观测白区，灰色＝未知且不可通行；青色＝候选路径。估计内参下距离仅作参考，不含整车包络验证。</small></section></div>
 <details open><summary>状态解释与人工检查</summary><table><tr><th>状态</th><th>预期行为</th></tr>
 <tr><td>TRACKING 循迹</td><td>12条采样行；双边取中点，单边用宽度与前帧补中心，橙色为推算。</td></tr>
-<tr><td>APPROACH 接近弯道</td><td>横向黑带阻挡或快速循迹不可靠，按需规划；转向连续确认前不发布弯道路径。</td></tr>
+<tr><td>APPROACH 接近弯道</td><td>横向黑带阻挡或快速循迹不可靠，按需规划；仅输出当前验证过的局部前缀；短前缀不代表出口确认。</td></tr>
 <tr><td>TURN_LEFT / TURN_RIGHT 转向</td><td>方向已连续确认并锁定；当前路径仍须逐帧通过黑线、已知范围和留白检查。</td></tr>
 <tr><td>RECOVERY 恢复</td><td>已重新看到连续参考，连续帧确认后回到循迹。</td></tr>
 <tr><td>LOST 丢失</td><td>方向冲突、无安全候选或近区不足；无效数值0不代表居中。</td></tr>
 <tr><td>过期/断流</td><td>顶部变红，画面变暗，旧画面不作为当前有效结果。</td></tr></table>
 <p>偏右：道路中心在画面右边，近偏差为正；偏左反之。请保持车头方向不变，仅横向平移车辆验证。</p>
-<p>终点检测当前只是候选，不纳入本轮“终点停车通过”判定。浏览器三路画面可能有网络时差，保存证据会取同一帧。</p>
+<p>终点确认与路径分开输出；finish_event仅在连续确认时触发一次，不直接决定停车。浏览器三路画面可能有网络时差，保存证据会取同一帧。</p>
 </details><script>
 const val=(x,d=1)=>x===null||x===undefined?'—':Number(x).toFixed(d);
 function health(text,level='bad'){document.body.className=level;document.getElementById('health').textContent=text;}
@@ -253,7 +253,7 @@ async function poll(){try{const r=await fetch('/status',{cache:'no-store'});if(!
  else if(s.stale)health('画面过期或等待输入：不得作为有效识别');else if(s.source_kind==='image')health('静态图片检查（无实时帧率）：'+(v?.mode||'等待'),v?.valid?'good':v?.boundary_valid||v?.reference_path_valid?'warn':'bad');
  else {
  const names={tracking:'循迹',approach:'接近弯道',turn_left:'左转锁定',turn_right:'右转锁定',recovery:'恢复',lost:'丢失'};
- health((names[v?.mode]||v?.mode||'等待')+' / '+(v?.path_reason||'')+' / '+(v?.reference_path_valid?'当前参考可用':'当前参考无效'), v?.valid?'good':'warn');
+ health((names[v?.mode]||v?.mode||'等待')+' / '+(v?.path_reason||'')+' / '+(v?.reference_path_valid?'当前参考可用':'当前参考无效'), v?.control_reference_valid?'good':v?.reference_path_valid?'warn':'bad');
  }
  document.getElementById('ground-panel').hidden=!v?.ground_enabled||v?.ground_boundary_mode!=='connected_free_space';
  document.getElementById('metrics').textContent=v?[
@@ -271,7 +271,7 @@ async function poll(){try{const r=await fetch('/status',{cache:'no-store'});if(!
  '推算宽度年龄：'+val(v.width_age_ms)+' ms','质量：'+val(v.confidence,2),
  '近10秒中线有效率：'+val(w.valid_ratio*100)+'%','双边率：'+val(w.both_ratio*100)+'%',
  '近偏差范围：'+val(w.near_range_px)+' px']),
- '模式：'+v.mode,'质量：'+val(v.confidence,2),'双边/推算行：'+v.both_count+'/'+v.inferred_count,'近偏差：'+(v.near_valid?val(v.near_error_px)+' px':'无效'),'远偏差：'+(v.far_valid?val(v.far_error_px)+' px':'无效'),'弯道方向：'+(v.turn_direction||'—'),'图像参考路径：'+(v.reference_path_valid?'可显示（未接入控车）':v.path_reason||'—'),
+ '控制参考：'+(v.control_reference_valid?'充分':'不足'),'有效前视：'+val(v.effective_lookahead_mm)+' mm','路径可靠性：'+val(v.reference_reliability,2),'终点：'+(v.finish_confirmed?'已确认':v.finish_candidate?'候选':'—'),'阶段：'+(v.turn_phase||'—'),'转向记忆：'+(v.turn_memory||'—'),'当前转角证据：'+(v.observed_turn||'—'),'前缀长度：'+val(v.reference_length_mm)+' mm','模式：'+v.mode,'质量：'+val(v.confidence,2),'双边/推算行：'+v.both_count+'/'+v.inferred_count,'近偏差：'+(v.near_valid?val(v.near_error_px)+' px':'无效'),'远偏差：'+(v.far_valid?val(v.far_error_px)+' px':'无效'),'弯道方向：'+(v.turn_direction||'—'),'图像参考路径：'+(v.reference_path_valid?'可显示（未接入控车）':v.path_reason||'—'),
  '当前帧：'+s.latest.frame,'帧龄：'+val(s.age_ms)+' ms',
  '实际处理：'+val(s.fps)+' fps','检测耗时：'+val(s.latest.processing_ms)+' ms',
  '近10秒候选路径率：'+val(w.reference_ratio*100)+'%',

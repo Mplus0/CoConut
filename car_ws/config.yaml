@@ -22,16 +22,18 @@ ground:
   black_line_width_mm: 50.0
   boundary_clearance_mm: 25.0  # 参考中心线留白，不是车身包络
   max_path_mm: 600.0
-  min_path_mm: 40.0
+  min_path_mm: 60.0
 vision:
   process_width: 320
   process_height: 240
   sample_rows: 12
-  threshold: 60
+  threshold: 85  # 比较60/85/110/Otsu后选取；胶带反光缺口更少，地面噪点少于110
   threshold_mode: fixed
   near_band: [0.55, 0.78]  # 40°估计投影下，最底部可能看不到两侧黑边
   far_band: [0.30, 0.50]
-  scan_top_ratio: 0.28
+  scan_top_ratio: 0.28  # 快速模式仍只取稀疏扫描行
+  planning_top_ratio: 0.02  # 弯道规划单独利用顶部视野
+  planning_bottom_ratio: 0.995  # 近处锚点留在观测白区内，不因扫描ROI失去留白
   scan_bottom_ratio: 0.94
   strip_height_ratio: 0.01
   strip_black_ratio: 0.4
@@ -47,6 +49,11 @@ vision:
   confirm_frames: 2
   recovery_frames: 3
   lost_frames: 3
+  turn_memory_ms: 2500.0
+  reliable_length_mm: 160.0
+  recovery_heading_spread_deg: 8.0
+  finish_confirm_frames: 3
+  min_control_lookahead_mm: 120.0
 controller:
   cruise_mm_s: 150
   corner_mm_s: 80
