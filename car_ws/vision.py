@@ -10,6 +10,8 @@ from typing import Mapping, Optional, Tuple
 
 import cv2
 import numpy as np
+from corner_path import find_corner_reference
+from ground_path import GroundConfig, GroundPlanner
 
 
 @dataclass(frozen=True)
@@ -18,8 +20,8 @@ class VisionConfig:
     threshold_mode: str = "fixed"
     near_band: Tuple[float, float] = (0.72, 0.92)
     far_band: Tuple[float, float] = (0.45, 0.65)
-    scan_top_ratio: float = 0.35
-    scan_bottom_ratio: float = 0.94
+    scan_top_ratio: float = 0.30
+    scan_bottom_ratio: float = 0.97
     row_step_ratio: float = 0.0125
     max_gap_steps: int = 3
     strip_height_ratio: float = 0.01
@@ -32,11 +34,13 @@ class VisionConfig:
     max_center_step_ratio: float = 0.15
     max_width_change_ratio: float = 0.40
     memory_ms: float = 250.0
+    single_side_memory_ms: Optional[float] = None  # None表示宽度不按时间过期
     min_band_samples: int = 3
     optical_center_ratio: float = 0.5
     seed_center_tolerance_ratio: float = 0.25
     corner_error_ratio: float = 0.12
     finish_black_ratio: float = 0.60
+    corner_path_clearance_ratio: float = 0.10
 
     def __post_init__(self):
         for name in ("max_gap_steps", "min_band_samples"):
@@ -61,7 +65,7 @@ class VisionConfig:
                   "max_run_ratio", "min_lane_ratio", "max_lane_ratio",
                   "spatial_search_ratio", "max_center_step_ratio", "max_width_change_ratio",
                   "optical_center_ratio", "seed_center_tolerance_ratio",
-                  "corner_error_ratio", "finish_black_ratio")
+                  "corner_error_ratio", "finish_black_ratio", "corner_path_clearance_ratio")
         for name in ratios:
             v = getattr(self, name)
             if not isinstance(v, (int, float)) or not math.isfinite(v) or not 0 < v < 1:
@@ -72,8 +76,12 @@ class VisionConfig:
             raise ValueError("最小宽度须小于最大宽度")
         if self.row_step_ratio > min(self.near_band[1]-self.near_band[0], self.far_band[1]-self.far_band[0])/self.min_band_samples:
             raise ValueError("扫描步长过大，区域内没有足够扫描行")
-        if not isinstance(self.memory_ms, (int, float)) or not math.isfinite(self.memory_ms) or self.memory_ms <= 0:
-            raise ValueError("短时记忆毫秒数须大于0")
+        for name in ("memory_ms", "single_side_memory_ms"):
+            value = getattr(self, name)
+            if name == "single_side_memory_ms" and value is None:
+                continue
+            if not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+                raise ValueError(name+"须为正的有限毫秒数")
 
     @classmethod
     def from_mapping(cls, config):
@@ -87,7 +95,7 @@ class VisionConfig:
         unknown = set(section)-{f.name for f in fields(cls)}
         if unknown:
             raise ValueError("未知视觉配置："+", ".join(sorted(unknown)))
-        if any(v is None for v in section.values()):
+        if any(v is None for name, v in section.items() if name != "single_side_memory_ms"):
             raise ValueError("视觉配置不能包含null")
         return cls(**section)
 
@@ -101,6 +109,13 @@ class LaneSample:
     mode: str
     left_observed: bool = True
     right_observed: bool = True
+
+
+@dataclass(frozen=True)
+class BoundarySample:
+    y: int
+    x: float
+    side: str
 
 
 @dataclass(frozen=True)
@@ -119,6 +134,23 @@ class VisionResult:
     direction_error_px: float = 0.0       # 远偏差−近偏差，只有两区域有效时可用
     both_count: int = 0
     inferred_count: int = 0
+    boundary_valid: bool = False       # 看见单边，不等于中线可用
+    single_side: str = ""
+    boundary_samples: Tuple[BoundarySample, ...] = ()
+    boundary_direction_px: Optional[float] = None  # 可见边界远区−近区；不是中线趋势
+    width_age_ms: Optional[float] = None
+    turn_direction: str = ""
+    turn_boundary: Tuple[Tuple[float, float], ...] = ()
+    reference_path: Tuple[Tuple[float, float], ...] = ()
+    reference_path_valid: bool = False  # 仅图像内候选，不代表可直接控车
+    path_reason: str = ""
+    ground_enabled: bool = False
+    ground_geometry_approximate: bool = True
+    ground_path_mm: Tuple[Tuple[float, float], ...] = ()
+    ground_curvature_per_mm: Optional[float] = None
+    ground_boundary_mode: str = ""
+    ground_offset_mm: Optional[float] = None
+    ground_boundaries_image: Tuple[Tuple[Tuple[float, float], ...], ...] = ()
 
 
 def preprocess(frame, config):
@@ -146,12 +178,55 @@ class LaneTracker:
     """每个视频流一个实例；无历史时只能由近处双边观测建立起点。"""
     def __init__(self, config=None):
         self.config = VisionConfig() if config is None else VisionConfig.from_mapping(config)
+        self.ground_config = GroundConfig.from_mapping(config)
         self.reset()
 
     def reset(self):
         self._history = {}  # 每行最近真实双边(left,right,time)，推算不能续期
+        self._widths = {}   # 仅记真实双边宽度；与旧边界位置分开过期
         self._shape = None
         self._last_time = None
+        self.ground_planner = GroundPlanner(self.ground_config) if self.ground_config.enabled else None
+
+    def _single_boundary(self, mask):
+        """独立跟踪一条可见内沿；不为缺失边界伪造观测。
+
+        仅从近处唯一窄黑带起步，白路面须在相机中心一侧。
+        中央孤立黑带、多个候选、宽暗区不作冷启动单边依据。
+        """
+        c = self.config
+        h, w = mask.shape
+        step = max(1, round(h*c.row_step_ratio))
+        points, side, gap = [], "", 0
+        bottom, top = round(c.scan_bottom_ratio*(h-1)), round(c.scan_top_ratio*(h-1))
+        for y in range(bottom, top-1, -step):
+            if not points and y < c.near_band[0]*(h-1):
+                break
+            runs = self._runs(mask, y)
+            point = None
+            if len(runs) == 1 and runs[0][1]-runs[0][0]+1 <= w*c.max_run_ratio:
+                a, b = runs[0]
+                candidate_side = side
+                if not candidate_side:
+                    origin = w*c.optical_center_ratio
+                    if b < origin-w*c.min_lane_ratio:
+                        candidate_side = "left"
+                    elif a > origin+w*c.min_lane_ratio:
+                        candidate_side = "right"
+                if candidate_side:
+                    x = b if candidate_side == "left" else a
+                    if not points or abs(x-points[-1].x) <= w*c.spatial_search_ratio*(1+0.25*gap):
+                        point = BoundarySample(y, x, candidate_side)
+            if point is None:
+                if points:
+                    gap += 1
+                    if gap > c.max_gap_steps:
+                        break
+                continue
+            points.append(point)
+            side, gap = point.side, 0
+        near = [p for p in points if c.near_band[0]*(h-1) <= p.y <= c.near_band[1]*(h-1)]
+        return tuple(points) if len(near) >= c.min_band_samples else ()
 
     def _runs(self, mask, y):
         c = self.config
@@ -243,7 +318,25 @@ class LaneTracker:
         self._shape, self._last_time = (h, w), now
         c = self.config
         self._history = {y: p for y, p in self._history.items() if (now-p[2])*1000 <= c.memory_ms}
+        self._widths = {y: p for y, p in self._widths.items()
+                        if c.single_side_memory_ms is None or
+                        (now-p[1])*1000 <= c.single_side_memory_ms}
         mask = preprocess(frame, c)
+        if self.ground_planner is not None:
+            ground = self.ground_planner.plan(mask, c)
+            y0, y1 = round(c.near_band[0]*h), round(c.near_band[1]*h)
+            finish = bool(((mask[y0:y1] > 0).mean(axis=1) >= c.finish_black_ratio).any())
+            return VisionResult(
+                mode="ground_reference" if ground.valid else "ground_unknown",
+                reason=ground.reason, corner=ground.direction in ("right", "left"),
+                finish_candidate=finish, turn_direction=ground.direction,
+                reference_path=ground.image_path, reference_path_valid=ground.valid,
+                path_reason=ground.reason, ground_enabled=True,
+                ground_geometry_approximate=self.ground_config.approximate,
+                ground_path_mm=ground.path_mm, ground_curvature_per_mm=None,
+                ground_boundary_mode=ground.boundary_mode, ground_offset_mm=ground.offset_mm,
+                ground_boundaries_image=tuple(tuple((float(u), float(v)) for u, v in
+                    self.ground_planner.projector.ground_to_image(boundary)) for boundary in ground.boundaries_mm))
         step = max(1, round(h*c.row_step_ratio))
         bottom, top = round(c.scan_bottom_ratio*(h-1)), round(c.scan_top_ratio*(h-1))
         samples, gap = [], 0
@@ -280,6 +373,35 @@ class LaneTracker:
             for p in samples:
                 if p.mode == "both":
                     self._history[p.y] = (p.left_x, p.right_x, now)
+                    self._widths[p.y] = (p.right_x-p.left_x, now)
+        boundary = (self._single_boundary(mask) if not near_valid or
+                    (samples and all(p.mode == "inferred" for p in samples)) else ())
+        width_age = None
+        if boundary:
+            inferred = []
+            ages = []
+            for point in boundary:
+                learned = self._widths.get(point.y)
+                if learned is None:
+                    continue
+                width, learned_at = learned
+                left, right = ((point.x, point.x+width) if point.side == "left" else
+                               (point.x-width, point.x))
+                center = (left+right)/2
+                if not 0 <= center < w:
+                    continue
+                inferred.append(LaneSample(point.y, left, right, center, "inferred",
+                                           point.side == "left", point.side == "right"))
+                ages.append((now-learned_at)*1000)
+            # 单边观测持续更新，但推算永远不刷新宽度学习时间。
+            if inferred:
+                samples = inferred
+                bands = [[p for p in samples if lo*(h-1) <= p.y <= hi*(h-1)]
+                         for lo, hi in (c.near_band, c.far_band)]
+                near, far = bands
+                near_valid = len(near) >= c.min_band_samples
+                far_valid = len(far) >= c.min_band_samples
+                width_age = max(ages)
         origin = w*c.optical_center_ratio
         near_error = _weighted_center(near)-origin if near_valid else 0.0
         far_error = _weighted_center(far)-origin if far_valid else 0.0
@@ -292,16 +414,50 @@ class LaneTracker:
         reason = ("near_boundary_missing" if not near_valid else
                   "far_boundary_missing" if not far_valid else
                   "single_side_inferred" if inferred_count else "ok")
+        if boundary:
+            reason = "single_side_width_memory" if near_valid else "single_side_width_unavailable"
         y0, y1 = round(c.near_band[0]*h), round(c.near_band[1]*h)
         finish = bool(((mask[y0:y1] > 0).mean(axis=1) >= c.finish_black_ratio).any())
         corner = near_valid and (abs(near_error) > w*c.corner_error_ratio or
                                  (far_valid and abs(direction) > w*c.corner_error_ratio))
+        edge_bands = [[p.x for p in boundary if lo*(h-1) <= p.y <= hi*(h-1)]
+                      for lo, hi in (c.near_band, c.far_band)]
+        edge_direction = (float(np.median(edge_bands[1])-np.median(edge_bands[0]))
+                          if all(len(b) >= c.min_band_samples for b in edge_bands) else None)
+        if boundary:
+            seeds = [(boundary[0].side, [(p.x, p.y) for p in boundary])]
+        else:
+            seeds = [("left", [(p.left_x, p.y) for p in samples if p.left_observed]),
+                     ("right", [(p.right_x, p.y) for p in samples if p.right_observed])]
+        turn = find_corner_reference(mask, seeds, c)
+        mode = (("degraded" if degraded else "both") if near_valid else
+                "single_side" if boundary else "lost")
+        if turn is not None:
+            # 不再把横向弯角前的旧宽度中线作为可继续直行的有效结果。
+            corner = True
+            mode = "corner_reference" if turn.valid else "corner_unknown"
+            reason = turn.reason
+            near_valid = far_valid = False
+            near_error = far_error = direction = quality = 0.0
+            samples = []
+            both_count = inferred_count = 0
         return VisionResult(valid=near_valid, near_error_px=near_error, far_error_px=far_error,
                             near_valid=near_valid, far_valid=far_valid, corner=bool(corner),
                             finish_candidate=finish, confidence=quality,
-                            mode=("degraded" if degraded else "both") if near_valid else "lost",
+                            mode=mode,
                             reason=reason, samples=tuple(samples), direction_error_px=direction,
-                            both_count=both_count, inferred_count=inferred_count)
+                            both_count=both_count, inferred_count=inferred_count,
+                            boundary_valid=bool(boundary), single_side=boundary[0].side if boundary else "",
+                            boundary_samples=boundary, boundary_direction_px=edge_direction,
+                            width_age_ms=width_age,
+                            turn_direction=turn.direction if turn else "",
+                            turn_boundary=turn.boundary if turn else (),
+                            reference_path=turn.path if turn else (),
+                            reference_path_valid=turn.valid if turn else False,
+                            path_reason=turn.reason if turn else "",
+                            ground_enabled=self.ground_config.enabled,
+                            ground_geometry_approximate=self.ground_config.approximate,
+                            ground_path_mm=(), ground_curvature_per_mm=None)
 
 
 def analyze(frame, config=None):
@@ -317,6 +473,16 @@ def draw_result(frame, result, config=None):
     x = round(w*c.optical_center_ratio)
     cv2.line(canvas, (x, 0), (x, h-1), (180, 180, 180), 1)
     previous = None
+    for boundary in result.ground_boundaries_image:
+        if len(boundary) >= 2:
+            cv2.polylines(canvas, [np.rint(boundary).astype(np.int32)], False, (255, 0, 255), 2)
+    for point in result.boundary_samples:
+        color = (0, 0, 255) if point.side == "left" else (255, 0, 0)
+        cv2.circle(canvas, (round(point.x), point.y), 3, color, -1)
+        if previous and previous.y-point.y <= max(1, round(h*c.row_step_ratio))*1.5:
+            cv2.line(canvas, (round(previous.x), previous.y), (round(point.x), point.y), color, 2)
+        previous = point
+    previous = None
     for point in result.samples:
         for x, observed, color in ((point.left_x, point.left_observed, (0, 0, 255)),
                                     (point.right_x, point.right_observed, (255, 0, 0))):
@@ -328,12 +494,22 @@ def draw_result(frame, result, config=None):
         if previous and previous.y-point.y <= max(1, round(h*c.row_step_ratio))*1.5:
             cv2.line(canvas, (round(previous.center_x), previous.y), center, color, 1)
         previous = point
+    for points, color, thickness in ((result.turn_boundary, (255, 0, 255), 2),
+                                      (result.reference_path, (255, 255, 0), 3)):
+        if len(points) >= 2:
+            cv2.polylines(canvas, [np.rint(points).astype(np.int32)], False, color, thickness)
     for band in (c.near_band, c.far_band):
         for y in band:
             cv2.line(canvas, (0, round(y*(h-1))), (w-1, round(y*(h-1))), (120, 120, 120), 1)
-    text = [f"{result.mode} quality={result.confidence:.2f} near={result.near_error_px:+.1f}",
-            f"far={result.far_error_px:+.1f} far_valid={result.far_valid} direction={result.direction_error_px:+.1f}",
-            f"both={result.both_count} inferred={result.inferred_count} {result.reason}"]
+    near_text = f"{result.near_error_px:+.1f}" if result.near_valid else "invalid"
+    far_text = f"{result.far_error_px:+.1f}" if result.far_valid else "invalid"
+    text = [f"{result.mode} quality={result.confidence:.2f} near={near_text}",
+            f"far={far_text} side={result.single_side or '-'} direction={result.direction_error_px:+.1f}",
+            f"both={result.both_count} inferred={result.inferred_count} {result.reason}",
+            f"turn={result.turn_direction or '-'} reference={result.reference_path_valid} (no motor control)"]
+    if result.ground_enabled:
+        text.append("GROUND: "+("ESTIMATED INTRINSICS" if result.ground_geometry_approximate else "intrinsics supplied"))
+        text.append(f"{result.ground_boundary_mode} offset={result.ground_offset_mm}")
     for i, line in enumerate(text):
         cv2.putText(canvas, line, (8, 22+i*22), cv2.FONT_HERSHEY_SIMPLEX, 0.46, (0, 0, 255), 1)
     return canvas

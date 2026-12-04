@@ -31,7 +31,7 @@ def main():
     try:
         cfg = yaml.safe_load(args.config.read_text(encoding="utf-8"))
         config = VisionConfig.from_mapping(cfg)
-        tracker = LaneTracker(config)
+        tracker = LaneTracker(cfg)
         image_mode = args.input is not None and Path(args.input).suffix.lower() in (".png", ".jpg", ".jpeg", ".bmp")
         image = None
         if image_mode:

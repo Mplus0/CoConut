@@ -9,7 +9,7 @@ def main():
     args = parser.parse_args()
     if args.check:
         root = Path(__file__).resolve().parent
-        names = ["camera.py", "vision.py", "controller.py", "mission.py",
+        names = ["camera.py", "vision.py", "corner_path.py", "ground_path.py", "controller.py", "mission.py",
                  "serial_link.py", "voice.py", "debug_web.py", "config.yaml"]
         missing = [name for name in names if not (root / name).is_file()]
         if missing:

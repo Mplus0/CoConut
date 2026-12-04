@@ -46,7 +46,92 @@ class VisionTests(unittest.TestCase):
             self.assertTrue(result.valid)
             self.assertEqual(result.mode, "degraded")
             self.assertLess(result.confidence, 0.5)
-        self.assertFalse(tracker.analyze(lane(right=False), now=0.30).valid)
+        self.assertTrue(tracker.analyze(lane(right=False), now=0.30).valid)
+        self.assertTrue(tracker.analyze(lane(right=False), now=1.60).valid)
+
+    def test_single_width_has_no_default_time_limit_but_still_needs_visible_edge(self):
+        config = VisionConfig.from_mapping({"vision": {"single_side_memory_ms": None}})
+        tracker = LaneTracker(config)
+        tracker.analyze(lane(), now=0)
+        for t in (2.0, 60.0, 3600.0):
+            result = tracker.analyze(lane(right=False), now=t)
+            self.assertTrue(result.valid)
+            self.assertEqual(result.mode, "degraded")
+            self.assertAlmostEqual(result.width_age_ms, t*1000)
+        result = tracker.analyze(np.full((480, 640, 3), 237, np.uint8), now=3600.1)
+        self.assertFalse(result.valid)
+        self.assertEqual(result.mode, "lost")
+
+    def test_expanded_scan_area(self):
+        result = analyze(lane())
+        self.assertGreater(max(p.y for p in result.samples), 0.94*479)
+        self.assertLess(min(p.y for p in result.samples), 0.35*479)
+
+    def test_cold_single_boundary_is_observed_without_inventing_center(self):
+        for missing, side in (("right", "left"), ("left", "right")):
+            result = analyze(lane(**{missing: False}))
+            self.assertEqual(result.mode, "single_side")
+            self.assertEqual(result.single_side, side)
+            self.assertTrue(result.boundary_valid)
+            self.assertFalse(result.valid)
+            self.assertFalse(result.near_valid)
+            self.assertEqual(result.samples, ())
+            self.assertGreater(len(result.boundary_samples), 20)
+
+    def test_single_width_memory_expires_without_self_refresh(self):
+        tracker = LaneTracker(VisionConfig(single_side_memory_ms=1000))
+        tracker.analyze(lane(), now=0)
+        for t in (0.3, 0.5, 0.9):
+            result = tracker.analyze(lane(right=False, offset=30), now=t)
+            self.assertTrue(result.valid)
+            self.assertEqual(result.reason, "single_side_width_memory")
+            self.assertAlmostEqual(result.near_error_px, 30, delta=2)
+            self.assertLess(result.confidence, 0.5)
+            self.assertAlmostEqual(result.width_age_ms, t*1000)
+            self.assertTrue(all(p.left_observed and not p.right_observed for p in result.samples))
+        result = tracker.analyze(lane(right=False), now=1.01)
+        self.assertTrue(result.boundary_valid)
+        self.assertFalse(result.valid)
+        self.assertEqual(result.mode, "single_side")
+        self.assertEqual(result.reason, "single_side_width_unavailable")
+
+    def test_single_right_boundary_uses_learned_width_and_negative_offset(self):
+        tracker = LaneTracker()
+        tracker.analyze(lane(), now=0)
+        result = tracker.analyze(lane(left=False, offset=-30), now=0.4)
+        self.assertTrue(result.valid)
+        self.assertEqual(result.single_side, "right")
+        self.assertAlmostEqual(result.near_error_px, -30, delta=2)
+        self.assertTrue(all(p.right_observed and not p.left_observed for p in result.samples))
+
+    def test_single_boundary_tracks_bend_but_does_not_cross_long_gap(self):
+        frame = np.full((480, 640, 3), 237, np.uint8)
+        cv2.polylines(frame, [np.array([[0, 479], [120, 210], [170, 170], [639, 200]])],
+                      False, (16, 16, 16), 22)
+        result = analyze(frame)
+        self.assertTrue(result.boundary_valid)
+        self.assertEqual(result.single_side, "left")
+        self.assertGreater(result.boundary_direction_px, 30)
+        frame[315:345] = 237
+        result = analyze(frame)
+        self.assertTrue(result.boundary_valid)
+        self.assertTrue(all(p.y > 310 for p in result.boundary_samples))
+
+    def test_single_boundary_rejects_ambiguous_middle_and_wide_obstacle(self):
+        tracker = LaneTracker()
+        tracker.analyze(lane(), now=0)
+        for x0, x1 in ((310, 330), (0, 180)):
+            frame = np.full((480, 640, 3), 237, np.uint8)
+            cv2.rectangle(frame, (x0, 0), (x1, 479), (16, 16, 16), -1)
+            result = tracker.analyze(frame, now=0.4)
+            self.assertFalse(result.boundary_valid)
+            self.assertFalse(result.valid)
+
+    def test_single_width_memory_is_cleared_on_reset(self):
+        tracker = LaneTracker()
+        tracker.analyze(lane(), now=0)
+        tracker.reset()
+        self.assertFalse(tracker.analyze(lane(right=False), now=0.4).valid)
 
     def test_full_loss_is_not_zero_error_success(self):
         tracker = LaneTracker()

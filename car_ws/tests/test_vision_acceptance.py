@@ -8,6 +8,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"tools"))
 import cv2
 from test_vision import lane
+from test_ground_path import plane_scene
 from vision_acceptance import AcceptanceViewer, create_app
 
 
@@ -72,3 +73,27 @@ class AcceptanceTests(unittest.TestCase):
         with self.viewer.condition:
             self.viewer.finished = True
         self.assertFalse(self.viewer.status()["effective_valid"])
+
+    def test_ground_stream_snapshot_and_stale_reference(self):
+        self.viewer.close()
+        frame = cv2.cvtColor(255-plane_scene("right_corner"), cv2.COLOR_GRAY2BGR)
+        self.assertTrue(cv2.imwrite(str(self.image), frame))
+        self.viewer = AcceptanceViewer(str(self.image), {"vision": {}, "ground": {"enabled": True, "single_side_offset_mm": 75}},
+                                       live=False, output_dir=self.root/"ground-evidence")
+        self.viewer.start()
+        with self.viewer.condition:
+            self.assertTrue(self.viewer.condition.wait_for(lambda: self.viewer.latest is not None, timeout=3))
+        client = create_app(self.viewer).test_client()
+        status = client.get('/status').get_json()
+        self.assertTrue(status['latest']['result']['ground_enabled'])
+        self.assertTrue(status['effective_reference_valid'])
+        self.assertGreater(len(status['latest']['result']['ground_path_mm']), 10)
+        stream = client.get('/stream/ground', buffered=False)
+        self.assertIn(b'Content-Type: image/jpeg', next(iter(stream.response)))
+        stream.close()
+        folder = Path(client.post('/snapshot').get_json()['path'])
+        self.assertTrue((folder/'ground.jpg').is_file())
+        with self.viewer.condition:
+            self.viewer.static = False
+            self.viewer.latest['captured_at'] -= 2
+        self.assertFalse(self.viewer.status()['effective_reference_valid'])
