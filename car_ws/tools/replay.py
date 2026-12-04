@@ -24,9 +24,10 @@ def main():
     parser.add_argument("--jsonl", type=Path, help="每帧结果和采集时间")
     parser.add_argument("--display", action="store_true", help="桌面窗口；无头X3不要使用")
     parser.add_argument("--max-frames", type=int, default=0, help="0为读到结束；摄像头可指定帧数")
+    parser.add_argument("--start-frame", type=int, default=0, help="录像起始帧，用于短片段检查")
     args = parser.parse_args()
-    if args.max_frames < 0:
-        parser.error("max-frames不能为负")
+    if args.max_frames < 0 or args.start_frame < 0:
+        parser.error("max-frames和start-frame不能为负")
     cap = writer = raw_writer = log = None
     try:
         cfg = yaml.safe_load(args.config.read_text(encoding="utf-8"))
@@ -56,6 +57,11 @@ def main():
                 cap.set(cv2.CAP_PROP_FRAME_HEIGHT, camera.get("height", 480))
                 cap.set(cv2.CAP_PROP_FPS, camera.get("fps", 25))
                 cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        if args.start_frame:
+            if args.camera is not None or image_mode:
+                raise ValueError("start-frame仅适用于录像")
+            if not cap.set(cv2.CAP_PROP_POS_FRAMES, args.start_frame):
+                raise ValueError("无法定位录像起始帧")
         fps = cap.get(cv2.CAP_PROP_FPS) if cap is not None else 1.0
         if not 0 < fps <= 240:
             fps = 25.0
@@ -77,7 +83,8 @@ def main():
         if args.jsonl:
             args.jsonl.parent.mkdir(parents=True, exist_ok=True)
             log = args.jsonl.open("w", encoding="utf-8")
-        count = valid = degraded = 0
+        count = valid = degraded = references = 0
+        modes = {}
         while args.max_frames == 0 or count < args.max_frames:
             if image_mode:
                 if count:
@@ -89,10 +96,10 @@ def main():
                     if args.camera is not None or count == 0:
                         raise ValueError("设备断流或未读到画面")
                     break
-            stamp = time.monotonic() if args.camera is not None else count/fps
+            stamp = time.monotonic() if args.camera is not None else (args.start_frame+count)/fps
             result = tracker.analyze(frame, now=stamp)
             overlay = draw_result(frame, result, config)
-            record = dict(frame=count, time_s=stamp, **asdict(result))
+            record = dict(frame=args.start_frame+count, time_s=stamp, **asdict(result))
             if log:
                 log.write(json.dumps(record, ensure_ascii=False)+"\n")
             if image_mode:
@@ -121,12 +128,14 @@ def main():
                     raw_writer.write(frame)
             count += 1
             valid += int(result.valid)
-            degraded += int(result.mode == "degraded")
+            degraded += int(result.inferred_count > 0)
+            references += int(result.reference_path_valid)
+            modes[result.mode] = modes.get(result.mode, 0)+1
             if args.display:
                 cv2.imshow("Dual-boundary vision (no motor control)", overlay)
                 if cv2.waitKey(1) & 0xFF in (27, ord("q")):
                     break
-        print(f"frames={count} valid={valid} degraded={degraded}; no motor commands sent")
+        print(f"frames={count} valid={valid} inferred={degraded} references={references} modes={modes}; no motor commands sent")
         return 0
     except (OSError, ValueError, TypeError, cv2.error, yaml.YAMLError) as exc:
         parser.exit(1, f"视觉调试失败：{exc}\n")

@@ -106,15 +106,16 @@ class AcceptanceViewer:
                 mask = preprocess(frame, self.vision_config)
                 processing_ms = (time.monotonic()-captured_at)*1000
                 jpegs = {"raw": self._encode(frame), "overlay": self._encode(overlay), "mask": self._encode(mask)}
-                if self.tracker.ground_planner is not None:
+                if self.tracker.ground_planner is not None and self.tracker.ground_planner.birdseye is not None:
                     jpegs["ground"] = self._encode(self.tracker.ground_planner.birdseye)
                 with self.condition:
                     self.sequence += 1
                     self.total += 1
                     self.valid_count += int(result.valid)
-                    self.both_count += int(result.mode == "both")
+                    self.both_count += int(result.both_count > 0 and result.inferred_count == 0)
                     self.history.append((captured_at, result.valid, result.mode, result.near_error_px,
-                                         result.reference_path_valid))
+                                         result.reference_path_valid,
+                                         result.both_count > 0 and result.inferred_count == 0))
                     while self.history and captured_at-self.history[0][0] > 10:
                         self.history.popleft()
                     self.latest = {"frame": self.sequence, "captured_at": captured_at,
@@ -152,7 +153,7 @@ class AcceptanceViewer:
         fps = (len(history)-1)/elapsed if elapsed > 0 and not self.static else None
         window = {"samples": len(history), "seconds": elapsed,
                   "valid_ratio": sum(p[1] for p in history)/len(history) if history else 0,
-                  "both_ratio": sum(p[2] == "both" for p in history)/len(history) if history else 0,
+                  "both_ratio": sum(p[5] for p in history)/len(history) if history else 0,
                   "reference_ratio": sum(p[4] for p in history)/len(history) if history else 0,
                   "near_range_px": max(near)-min(near) if near else None}
         return {"source_kind": self.source_kind, "finished": self.finished,
@@ -215,7 +216,7 @@ class AcceptanceViewer:
 
 
 PAGE = '''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>双边巡线人工验收</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>循迹与急弯人工验收</title>
 <style>
 body{font:16px system-ui;margin:20px;background:#111827;color:#e5e7eb}h1{font-size:24px}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
@@ -225,24 +226,21 @@ button{padding:10px 16px;margin:6px;border:0;border-radius:5px;cursor:pointer}
 .bad #health{background:#991b1b}.bad img[alt="标注画面"]{opacity:.4}.good #health{background:#065f46}
 small{color:#cbd5e1}#message{overflow-wrap:anywhere}table{border-collapse:collapse;width:100%}
 td,th{border:1px solid #4b5563;padding:8px;text-align:left}details{margin:20px 0}
-</style><body><h1>双边巡线 · 人工验收</h1>
-<p>只处理摄像头/录像，不连接底盘。红点＝左内沿，蓝点＝右内沿，绿线＝双边中线，橙色＝单边推算，紫线＝连接当前边界的弯角，青线＝图像内转弯参考路径，灰色竖线＝相机参考中心。</p>
+</style><body><h1>循迹与急弯 · 人工验收</h1>
+<p>只处理摄像头/录像，不连接底盘。红点＝左内沿，蓝点＝右内沿，绿线＝双边中线，橙色＝单边推算，青线＝当前可用参考路径；急弯仅在已观测连通白区内规划，灰色竖线＝相机参考中心。</p>
 <div id="health">等待数据</div><div id="metrics">尚无结果</div>
 <button onclick="act('/reset')">重新选线并清空统计</button><button onclick="act('/snapshot')">保存当前验收证据</button>
 <p id="message"></p><small>换场景或重新摆车后点“重新选线”。近10秒统计仅供辅助；质量分数高不代表识别正确。</small>
 <div class="cards"><section><h2>原始画面</h2><img src="/stream/raw" alt="原始画面"></section>
 <section><h2>识别与中线</h2><img src="/stream/overlay" alt="标注画面"></section>
 <section><h2>二值图</h2><img src="/stream/mask" alt="黑边在二值图中显示为白色"></section>
-<section id="ground-panel" hidden><h2>地面鸟瞰（前方朝上）</h2><img src="/stream/ground" alt="地面投影"><small>黑色＝观测黑区，白色＝观测空白区，灰色＝相机看不到；青色＝候选路径。估计内参下距离仅作参考，不含整车包络验证。</small></section></div>
+<section id="ground-panel" hidden><h2>地面鸟瞰（前方朝上）</h2><img src="/stream/ground" alt="地面投影"><small>黑色＝观测黑区，白色＝观测白区，灰色＝未知且不可通行；青色＝候选路径。估计内参下距离仅作参考，不含整车包络验证。</small></section></div>
 <details open><summary>状态解释与人工检查</summary><table><tr><th>状态</th><th>预期行为</th></tr>
-<tr><td>双边 BOTH</td><td>两侧点贴住朝向白色车道的内沿，绿线走在它们中间。</td></tr>
-<tr><td>降级 DEGRADED</td><td>一侧推算显示橙色，或远处无效；不应解释成完整双边识别。</td></tr>
-<tr><td>单边 SINGLE_SIDE</td><td>红/蓝线为实际看见的单侧内沿；没有近期双边宽度时不画中线，不提供有效中线偏差。先在同机位双边路段建立宽度。</td></tr>
-<tr><td>弯道 CORNER_REFERENCE</td><td>紫线沿拐角继续，青色参考线应在白路面内绕弯。仅为图像候选路径，未接入控车；不再显示旧直行中线。</td></tr>
-<tr><td>弯道不确定 CORNER_UNKNOWN</td><td>出口方向冲突、空间不足或路径被黑区阻挡；不生成参考路径。</td></tr>
-<tr><td>地面 GROUND_REFERENCE</td><td>紫线为道路侧内沿；双边直接取中心，单边按地面距离向白路面偏移，青线为平滑后的轨迹。未标定时毫米尺度为近似值，未接入控车。</td></tr>
-<tr><td>地面不确定 GROUND_UNKNOWN</td><td>可见范围不足、起点被挡、出口不明确或空间不足；不沿用旧直行中线。</td></tr>
-<tr><td>丢失 LOST</td><td>近处不足以判断中线；数值0不能解释为居中。</td></tr>
+<tr><td>TRACKING 循迹</td><td>12条采样行；双边取中点，单边用宽度与前帧补中心，橙色为推算。</td></tr>
+<tr><td>APPROACH 接近弯道</td><td>横向黑带阻挡或快速循迹不可靠，按需规划；转向连续确认前不发布弯道路径。</td></tr>
+<tr><td>TURN_LEFT / TURN_RIGHT 转向</td><td>方向已连续确认并锁定；当前路径仍须逐帧通过黑线、已知范围和留白检查。</td></tr>
+<tr><td>RECOVERY 恢复</td><td>已重新看到连续参考，连续帧确认后回到循迹。</td></tr>
+<tr><td>LOST 丢失</td><td>方向冲突、无安全候选或近区不足；无效数值0不代表居中。</td></tr>
 <tr><td>过期/断流</td><td>顶部变红，画面变暗，旧画面不作为当前有效结果。</td></tr></table>
 <p>偏右：道路中心在画面右边，近偏差为正；偏左反之。请保持车头方向不变，仅横向平移车辆验证。</p>
 <p>终点检测当前只是候选，不纳入本轮“终点停车通过”判定。浏览器三路画面可能有网络时差，保存证据会取同一帧。</p>
@@ -253,19 +251,17 @@ async function poll(){try{const r=await fetch('/status',{cache:'no-store'});if(!
  const v=s.latest?.result,w=s.window;
  if(s.error)health('设备错误：'+s.error);else if(s.finished)health('回放已结束：当前显示为最后一帧，不是实时画面');
  else if(s.stale)health('画面过期或等待输入：不得作为有效识别');else if(s.source_kind==='image')health('静态图片检查（无实时帧率）：'+(v?.mode||'等待'),v?.valid?'good':v?.boundary_valid||v?.reference_path_valid?'warn':'bad');
- else if(v?.mode==='ground_reference')health('地面候选：'+({right:'右转',left:'左转',straight:'直行'}[v.turn_direction]||'待确认')+' / '+(v.ground_geometry_approximate?'内参未标定，距离为估计':'已提供内参')+' / 未接入控车','warn');
- else if(v?.mode==='ground_unknown')health('地面路径不可用：'+v.path_reason,'warn');
- else if(v?.mode==='corner_reference')health('弯道候选：'+(v.turn_direction==='right'?'右转':'左转')+'，青色路径仅供图像验收，未接入控车','warn');
- else if(v?.mode==='corner_unknown')health('弯道路径不确定：'+v.path_reason,'warn');
- else if(v?.mode==='single_side')health('单边 SINGLE_SIDE：已识别'+(v.single_side==='left'?'左':'右')+'边界，缺少宽度依据，中线无效','warn');
- else health(v?.valid?(v.mode==='both'?'双边 BOTH':'降级 DEGRADED'):'丢失 LOST',v?.valid?(v.mode==='both'?'good':'warn'):'bad');
- document.getElementById('ground-panel').hidden=!v?.ground_enabled;
+ else {
+ const names={tracking:'循迹',approach:'接近弯道',turn_left:'左转锁定',turn_right:'右转锁定',recovery:'恢复',lost:'丢失'};
+ health((names[v?.mode]||v?.mode||'等待')+' / '+(v?.path_reason||'')+' / '+(v?.reference_path_valid?'当前参考可用':'当前参考无效'), v?.valid?'good':'warn');
+ }
+ document.getElementById('ground-panel').hidden=!v?.ground_enabled||v?.ground_boundary_mode!=='connected_free_space';
  document.getElementById('metrics').textContent=v?[
  ...(v.ground_enabled?[
  '投影：'+(v.ground_geometry_approximate?'内参未标定':'已提供内参'),
  '地面路径：'+v.ground_path_mm.length+'点（相机垂足坐标，右/前mm）',
- '生成方式：'+({dual_midpoint:'双边取中心',single_left_offset:'左内沿偏移',single_right_offset:'右内沿偏移'}[v.ground_boundary_mode]||'未识别连续内沿'),
- '单边/半宽依据：'+val(v.ground_offset_mm)+' mm（未标定时为估计）'
+ '生成方式：'+({sample_rows:'采样循迹',connected_free_space:'已知连通白区候选'}[v.ground_boundary_mode]||'—'),
+ '估计半道宽：'+val(v.ground_offset_mm)+' mm（未标定时为估计）'
  ]:[
  '近区域：'+(v.near_valid?val(v.near_error_px)+' px':'无效'),
  '远区域：'+(v.far_valid?val(v.far_error_px)+' px':'无效'),
@@ -275,7 +271,7 @@ async function poll(){try{const r=await fetch('/status',{cache:'no-store'});if(!
  '推算宽度年龄：'+val(v.width_age_ms)+' ms','质量：'+val(v.confidence,2),
  '近10秒中线有效率：'+val(w.valid_ratio*100)+'%','双边率：'+val(w.both_ratio*100)+'%',
  '近偏差范围：'+val(w.near_range_px)+' px']),
- '弯道方向：'+(v.turn_direction||'—'),'图像参考路径：'+(v.reference_path_valid?'可显示（未接入控车）':v.path_reason||'—'),
+ '模式：'+v.mode,'质量：'+val(v.confidence,2),'双边/推算行：'+v.both_count+'/'+v.inferred_count,'近偏差：'+(v.near_valid?val(v.near_error_px)+' px':'无效'),'远偏差：'+(v.far_valid?val(v.far_error_px)+' px':'无效'),'弯道方向：'+(v.turn_direction||'—'),'图像参考路径：'+(v.reference_path_valid?'可显示（未接入控车）':v.path_reason||'—'),
  '当前帧：'+s.latest.frame,'帧龄：'+val(s.age_ms)+' ms',
  '实际处理：'+val(s.fps)+' fps','检测耗时：'+val(s.latest.processing_ms)+' ms',
  '近10秒候选路径率：'+val(w.reference_ratio*100)+'%',

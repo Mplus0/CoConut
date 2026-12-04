@@ -7,7 +7,7 @@ camera:
 ground:
   enabled: true
   camera_height_mm: 200.0
-  pitch_down_deg: 60.0  # 相对竖直向下偏转30度
+  pitch_down_deg: 40.0  # 相对水平面下倾，估计值，待实机标定
   horizontal_fov_deg: 70.0  # 估计值，待标定
   reference_width: 640
   reference_height: 480
@@ -15,46 +15,38 @@ ground:
   fy: null
   cx: null
   cy: null
-  grid_mm: 4.0
+  grid_mm: 8.0
   half_width_mm: 500.0
   forward_mm: 800.0
   lane_width_mm: 350.0  # 白路面净宽：450mm外宽 - 两侧各50mm黑带
   black_line_width_mm: 50.0
-  single_side_offset_mm: null  # 优先用本流双边实测半宽；无历史时取175mm
-  use_black_line_width_scale: true  # 单边无双边历史时，以已知50mm黑带作局部比例尺
   boundary_clearance_mm: 25.0  # 参考中心线留白，不是车身包络
   max_path_mm: 600.0
   min_path_mm: 40.0
 vision:
+  process_width: 320
+  process_height: 240
+  sample_rows: 12
   threshold: 60
   threshold_mode: fixed
-  near_band:
-  - 0.72
-  - 0.92
-  far_band:
-  - 0.45
-  - 0.65
-  scan_top_ratio: 0.30
-  scan_bottom_ratio: 0.97
-  row_step_ratio: 0.0125
-  max_gap_steps: 3
+  near_band: [0.55, 0.78]  # 40°估计投影下，最底部可能看不到两侧黑边
+  far_band: [0.30, 0.50]
+  scan_top_ratio: 0.28
+  scan_bottom_ratio: 0.94
   strip_height_ratio: 0.01
-  strip_black_ratio: 0.25
-  min_run_ratio: 0.005
-  max_run_ratio: 0.18
-  min_lane_ratio: 0.18
-  max_lane_ratio: 0.92
-  spatial_search_ratio: 0.06
-  max_center_step_ratio: 0.15
-  max_width_change_ratio: 0.4
+  strip_black_ratio: 0.4
+  min_run_ratio: 0.006
+  max_run_ratio: 0.20
+  min_lane_ratio: 0.15
+  max_lane_ratio: 0.98
+  max_center_step_ratio: 0.12
   memory_ms: 250.0
-  single_side_memory_ms: null  # 单边宽度记忆不按时间过期
-  min_band_samples: 3
+  single_side_memory_ms: 2000.0
+  min_band_samples: 2
   optical_center_ratio: 0.5
-  seed_center_tolerance_ratio: 0.25
-  corner_error_ratio: 0.12
-  corner_path_clearance_ratio: 0.10
-  finish_black_ratio: 0.6
+  confirm_frames: 2
+  recovery_frames: 3
+  lost_frames: 3
 controller:
   cruise_mm_s: 150
   corner_mm_s: 80
