@@ -1,6 +1,6 @@
 # X3 ↔ STM32 轮速协议 v1
 
-STM32与PC台架工具已实现；X3整车serial_link仍待接入。协议不兼容旧AA偏差/航向帧和888特殊值。语音留在X3，不经过STM32。
+STM32、PC台架工具及X3的serial_link/main控制链路已实现；X3接入仅完成本地模拟验证，实车待联调。协议不兼容旧AA偏差/航向帧和888特殊值。语音留在X3，不经过STM32。
 
 ## 线格式
 
@@ -40,9 +40,13 @@ STM32不判断图像是否新鲜；X3后续必须在视觉过期/丢线时主动
 
 ## 工具
 
-`stm32/tools/protocol_codec.py`是纯Python编解码，PC/X3均可使用。`motor_test.py`提供monitor/run/stop/takeover，见[底盘台架验收](stm32_acceptance.md)。X3当前视觉工具不发此协议。
+`stm32/tools/protocol_codec.py`是纯Python编解码，PC/X3均可使用。`motor_test.py`提供monitor/run/stop/takeover，见[底盘台架验收](stm32_acceptance.md)。X3独立视觉工具不发此协议；`car_ws/main.py --dry-run`也不打开串口。`--drive`先发送STOP保持待机，仅额外显式`--start`且通过视觉/反馈检查后才发送运动目标，见[运行说明](../car_ws/README.md)。
 
 ## 语音模块独立协议
 
 9600 8N1：`AA 55 CMD CHECK`，CHECK=`AA XOR 55 XOR CMD`。这是独立设备协议，不要接入本节底盘解析器。
 原词条01出发、02停车、03接管、04变速跑、05龟速；应答播报编号须核对模块配置。
+
+## 在线PID调参与采样扩展
+
+在原9字节协议中新增03/04/05请求与83～88回复，普通81/82反馈保持不变。仅IDLE且两轮反馈绝对值均低于8mm/s允许SET；参数仅存RAM。请求/回复、边界与使用步骤见[pid_tuning.md](pid_tuning.md)。当前实车旧版BB协议不支持此扩展，需要烧录新版。

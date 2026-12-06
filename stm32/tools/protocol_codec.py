@@ -72,3 +72,25 @@ class Decoder:
                 frames.append(Frame(self.buffer[2], bytes(self.buffer[3:7])))
                 del self.buffer[:9]
         return frames
+
+# Online tuning extension; coefficients are unsigned thousandths, RAM only.
+PID_SET, PID_GET, SAMPLE = 0x03, 0x04, 0x05
+PID_ACK, PID_VALUE, PID_ERROR = 0x83, 0x84, 0x85
+SAMPLE_TARGETS, SAMPLE_DUTY, SAMPLE_TIME = 0x86, 0x87, 0x88
+PID_LIMITS = (20., 50., 2.)
+
+
+def encode_pid(side, coefficient, value=None):
+    import math
+    if type(side) is not int or side not in (0, 1) or type(coefficient) is not int or coefficient not in (0, 1, 2):
+        raise ValueError('side须0/1，coefficient须0(P)/1(I)/2(D)')
+    if value is None:
+        return encode(PID_GET, bytes((side, coefficient, 0, 0)))
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 <= value <= PID_LIMITS[coefficient]:
+        raise ValueError('PID系数越界或不是有限数值')
+    milli = round(value * 1000)
+    return encode(PID_SET, bytes((side, coefficient)) + struct.pack('<H', milli))
+
+
+def encode_sample():
+    return encode(SAMPLE, bytes(4))

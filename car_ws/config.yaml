@@ -1,4 +1,8 @@
-# 视觉参数需用真实相机标定；其它null仍待实现，不可启动整车。
+visual_backend:
+  name: eight_neighbor
+  config: ../vision_8neighbor/config.yaml
+  max_start_gap_mm: 120  # 观测路径到图像近端锚点的距离上限，待实车验收
+# 视觉与差速控制参数均需实车标定；默认入口不驱动。
 camera:
   source: 8
   width: 640
@@ -58,20 +62,27 @@ controller:
   cruise_mm_s: 150
   corner_mm_s: 80
   uncertain_mm_s: 40
-  kp_near: null
-  kp_far: null
+  kp_near: 0.45  # mm/s/px，按320px宽归一；保守起点，未经实车调参
+  kp_far: 0.20  # 远-近偏差的增益，不是再次叠加横移
   wheel_limit_mm_s: 500
-  lost_stop_ms: null
+  lost_stop_ms: 160  # 新鲜画面无可用路径时先发零目标，超期锁存STOP
+  max_turn_ratio: 0.85
+  min_reference_mm: 60
+  min_reliability: 0.25
 mission:
-  finish_min_run_s: null
+  finish_min_run_s: 3.0
   finish_confirm_frames: 3
-  finish_crossing_distance_mm: null
+  finish_crossing_distance_mm: null  # null=确认终点就停车；冲线余量须实测后填写
   takeover_limit_ms: 3000
 serial:
   chassis_port: /dev/ttyUSB0
   baudrate: 115200
   command_period_ms: 40
   timeout_ms: 300
+runtime:
+  max_frame_age_ms: 200  # 从摄像头read完成计龄；超期立即锁存停车
+  max_control_gap_ms: 100
+  start_ack_ms: 200
 voice:
   enabled: false
   port: null

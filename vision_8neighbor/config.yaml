@@ -5,8 +5,8 @@ image:
   threshold: 85
 camera:
   height_mm: 200
-  pitch_deg: 40
-  horizontal_fov_deg: 70
+  pitch_deg: 30
+  horizontal_fov_deg: 90
   calibration_width: 640
   calibration_height: 480
   fx: null

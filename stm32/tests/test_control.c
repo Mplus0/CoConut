@@ -166,10 +166,56 @@ static void test_reverse_and_stall(void)
     for(i=0;i<160&&Chassis_GetState()==CHASSIS_RUN;i++){if(i%4==0)targets(100,100);step();}
     assert(Chassis_GetFault()==CHASSIS_FAULT_STALL&&motor_a==0&&motor_b==0);
 }
+static void pid_packet(uint8_t kind, uint8_t side, uint8_t coefficient, uint16_t value)
+{
+    uint8_t out[9], data[4] = {side, coefficient, (uint8_t)value, (uint8_t)(value >> 8)};
+    packet(kind, data, out); append(out, 9); Protocol_Poll();
+}
+static void test_pid_tuning_and_snapshot(void)
+{
+    uint16_t value, left_duty, right_duty;
+    unsigned i;
+    uint8_t out[9], data[4] = {0,0,0,0};
+    reset();
+    assert(Chassis_GetPid(0,0,&value) && value == 2200u);
+    pid_packet(PROTOCOL_PID_SET,0,0,4000);
+    assert(tx_count == 9 && tx[2] == PROTOCOL_PID_ACK && tx[3] == 0 && tx[5] == 0xA0 && tx[6] == 0x0F);
+    assert(Chassis_GetPid(0,0,&value) && value == 4000u);
+    assert(Chassis_GetPid(1,0,&value) && value == 2200u);
+    pid_packet(PROTOCOL_PID_GET,0,0,0); assert(tx[11] == PROTOCOL_PID_VALUE);
+    for(i=0;i<3;i++)
+    {
+        pid_packet(PROTOCOL_PID_SET,1,(uint8_t)i,65535);
+        assert(tx[tx_count-7] == PROTOCOL_PID_ERROR && tx[tx_count-3] == CHASSIS_PID_INVALID);
+    }
+    pid_packet(PROTOCOL_PID_SET,2,0,1000); assert(tx[tx_count-3] == CHASSIS_PID_INVALID);
+    pid_packet(PROTOCOL_PID_GET,0,0,1); assert(tx[tx_count-7] == PROTOCOL_PID_ERROR);
+    command(PROTOCOL_START);
+    pid_packet(PROTOCOL_PID_SET,0,0,5000); assert(tx[tx_count-3] == CHASSIS_PID_NOT_STOPPED);
+    assert(Chassis_GetPid(0,0,&value) && value == 4000u);
+    targets(100,100);
+    for(i=0;i<20;i++){if(i%4==0)targets(100,100);step();}
+    Chassis_GetDuty(&left_duty,&right_duty); assert(left_duty > right_duty && right_duty > 0);
+    tx_count=0; packet(PROTOCOL_SAMPLE,data,out); append(out,9); Protocol_Poll();
+    assert(tx_count==45 && tx[20]==PROTOCOL_SAMPLE_TARGETS && tx[29]==PROTOCOL_SAMPLE_DUTY && tx[38]==PROTOCOL_SAMPLE_TIME);
+    assert(((uint16_t)tx[30]|((uint16_t)tx[31]<<8)) == left_duty);
+    append(out,9); Protocol_Poll(); assert(tx_count==45); /* limited to 25Hz */
+    now+=40; append(out,9); Protocol_Poll(); assert(tx_count==90);
+    Chassis_Stop(); Chassis_GetDuty(&left_duty,&right_duty); assert(left_duty==0 && right_duty==0);
+    command(PROTOCOL_START); assert(Chassis_GetPid(0,0,&value) && value==4000u);
+    Chassis_TripFault(CHASSIS_FAULT_UART);
+    assert(Chassis_SetPid(0,0,3000) == CHASSIS_PID_NOT_STOPPED);
+    reset(); assert(Chassis_GetPid(0,0,&value) && value==2200u); /* reset restores defaults */
+    command(PROTOCOL_START); enc_a=enc_b=8; step(); Chassis_Stop();
+    assert(Chassis_SetPid(0,0,3000) == CHASSIS_PID_NOT_STOPPED); /* wheels coasting */
+    reset(); pid_packet(PROTOCOL_PID_SET,0,1,50000); assert(Chassis_GetPid(0,1,&value) && value==50000);
+    tx_fail=1; pid_packet(PROTOCOL_PID_GET,0,0,0); assert(Chassis_GetFault()==CHASSIS_FAULT_UART);
+}
 int main(void)
 {
     test_idle_start_and_mapping();test_timeout_and_repeated_start();test_invalid_targets_do_not_renew();
     test_stop_wins_in_batch();test_split_noise_and_bad_frames();test_takeover_local_deadline();
     test_control_gap_and_wraparound();test_uart_fault_and_status();test_reverse_and_stall();
-    puts("PASS: 9 groups, real chassis/protocol/PID with fake hardware");return 0;
+    test_pid_tuning_and_snapshot();
+    puts("PASS: 10 groups, real chassis/protocol/PID with fake hardware");return 0;
 }

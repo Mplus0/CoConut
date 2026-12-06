@@ -42,3 +42,7 @@ python3 -m unittest discover -s stm32/tests -p 'test_*.py' -v
 主机测试使用stubs替换外设，覆盖启停、映射、斜坡、超时、半帧/坏帧、STOP优先、接管、计时回绕、UART故障、编码器反向和无反馈。它不模拟电机动力学，也不验证GPIO电平或物理刹车。
 
 接下来按[台架验收](../docs/stm32_acceptance.md)操作；协议见[protocol.md](../docs/protocol.md)。替换固件前先准备已验证的原版本HEX与参数，以便恢复。
+
+## 串口在线 PID 调参
+
+已新增停车设置/读回左右轮PID及25Hz请求采样工具；需要先烧录本仓库v9固件。参数暂存RAM，复位恢复默认值。详见[在线调参步骤与协议](../docs/pid_tuning.md)。尚未Keil完整编译或实车验证。

@@ -15,6 +15,13 @@
 #define CHASSIS_FAULT_STALL      5u
 #define CHASSIS_FAULT_DISABLED   6u
 
+/* PID coefficients use unsigned Q0.001, side 0=logical left / 1=right. */
+#define CHASSIS_PID_OK 0u
+#define CHASSIS_PID_INVALID 1u
+#define CHASSIS_PID_NOT_STOPPED 2u
+uint8_t Chassis_SetPid(uint8_t side, uint8_t coefficient, uint16_t milli);
+uint8_t Chassis_GetPid(uint8_t side, uint8_t coefficient, uint16_t *milli);
+void Chassis_GetDuty(uint16_t *left, uint16_t *right);
 void Chassis_Init(void);
 void Chassis_Poll(void);             /* 每圈主循环检查超时 */
 void Chassis_Task(void);             /* 约10ms，使用真实间隔测速 */

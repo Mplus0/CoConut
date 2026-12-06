@@ -8,7 +8,9 @@
  * 缓冲以滑动窗口重同步，正文允许AA/55/0D；不能遇帧头就盲目重置。 */
 static uint8_t s_frame[9], s_length, s_last_command;
 static uint16_t s_bad, s_rejected, s_uart_errors, s_uart_overflow;
-static uint32_t s_last_byte;
+static uint32_t s_last_byte, s_sample_at;
+static void Protocol_Send(uint8_t type, const uint8_t data[4]);
+static void Protocol_SendSample(void);
 
 static int16_t Protocol_I16(uint8_t low, uint8_t high)
 {
@@ -20,7 +22,8 @@ static int16_t Protocol_I16(uint8_t low, uint8_t high)
 
 static void Protocol_Dispatch(uint8_t *batch_stop)
 {
-    uint8_t command;
+    uint8_t command, result, reply[4];
+    uint16_t milli;
     if (s_frame[2] == PROTOCOL_TARGETS)
     {
         if (*batch_stop != 0u || Chassis_SetTargetSpeed(Protocol_I16(s_frame[3], s_frame[4]),
@@ -43,6 +46,34 @@ static void Protocol_Dispatch(uint8_t *batch_stop)
                   (command == PROTOCOL_TAKEOVER && Chassis_Takeover() != 0u)))
         { s_last_command = command; }
         else { s_rejected++; }
+    }
+    else if (s_frame[2] == PROTOCOL_PID_SET || s_frame[2] == PROTOCOL_PID_GET)
+    {
+        reply[0] = s_frame[3]; reply[1] = s_frame[4];
+        milli = (uint16_t)s_frame[5] | ((uint16_t)s_frame[6] << 8);
+        result = CHASSIS_PID_OK;
+        if (s_frame[2] == PROTOCOL_PID_SET)
+        { result = Chassis_SetPid(reply[0], reply[1], milli); }
+        else if (milli != 0u || Chassis_GetPid(reply[0], reply[1], &milli) == 0u)
+        { result = CHASSIS_PID_INVALID; }
+        if (result == CHASSIS_PID_OK)
+        {
+            reply[2] = (uint8_t)milli; reply[3] = (uint8_t)(milli >> 8);
+            Protocol_Send(s_frame[2] == PROTOCOL_PID_SET ? PROTOCOL_PID_ACK : PROTOCOL_PID_VALUE, reply);
+        }
+        else
+        {
+            s_rejected++;
+            reply[0] = s_frame[2]; reply[1] = s_frame[3]; reply[2] = s_frame[4]; reply[3] = result;
+            Protocol_Send(PROTOCOL_PID_ERROR, reply);
+        }
+    }
+    else if (s_frame[2] == PROTOCOL_SAMPLE)
+    {
+        if (s_frame[3] != 0u || s_frame[4] != 0u || s_frame[5] != 0u || s_frame[6] != 0u)
+        { s_rejected++; }
+        else if ((uint32_t)(Time_Millis() - s_sample_at) >= 40u)
+        { s_sample_at = Time_Millis(); Protocol_SendSample(); }
     }
     else { s_rejected++; }
 }
@@ -84,6 +115,7 @@ void Protocol_Init(void)
     s_uart_errors = Uart_GetErrorCount();
     s_uart_overflow = Uart_GetOverflowCount();
     s_last_byte = Time_Millis();
+    s_sample_at = s_last_byte - 40u;
 }
 
 void Protocol_Poll(void)
@@ -151,3 +183,23 @@ void Protocol_SendStatus(void)
 uint16_t Protocol_GetBadCount(void) { return s_bad; }
 uint16_t Protocol_GetRejectedCount(void) { return s_rejected; }
 uint8_t Protocol_GetLastCommand(void) { return s_last_command; }
+
+
+/* One bounded, rate-limited snapshot. SAMPLE_TIME terminates the group; millis wraps. */
+static void Protocol_SendSample(void)
+{
+    float left, right;
+    uint16_t l, r;
+    uint32_t stamp = Time_Millis();
+    uint8_t data[4];
+    Protocol_SendStatus();
+    Chassis_GetTargetSpeed(&left, &right);
+    l = (uint16_t)left; r = (uint16_t)right;
+    data[0]=(uint8_t)l; data[1]=(uint8_t)(l>>8); data[2]=(uint8_t)r; data[3]=(uint8_t)(r>>8);
+    Protocol_Send(PROTOCOL_SAMPLE_TARGETS, data);
+    Chassis_GetDuty(&l, &r);
+    data[0]=(uint8_t)l; data[1]=(uint8_t)(l>>8); data[2]=(uint8_t)r; data[3]=(uint8_t)(r>>8);
+    Protocol_Send(PROTOCOL_SAMPLE_DUTY, data);
+    data[0]=(uint8_t)stamp; data[1]=(uint8_t)(stamp>>8); data[2]=(uint8_t)(stamp>>16); data[3]=(uint8_t)(stamp>>24);
+    Protocol_Send(PROTOCOL_SAMPLE_TIME, data);
+}

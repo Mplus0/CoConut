@@ -13,6 +13,7 @@ static uint32_t s_stall_l, s_stall_r, s_reverse_ms;
 static float s_speed_l, s_speed_r, s_goal_l, s_goal_r, s_target_l, s_target_r;
 static float s_takeover_l, s_takeover_r;
 static PID_t s_pid_l, s_pid_r;
+static uint16_t s_duty_l, s_duty_r;
 
 static void Chassis_ClearMotion(void)
 {
@@ -20,6 +21,7 @@ static void Chassis_ClearMotion(void)
     s_stall_l = s_stall_r = s_reverse_ms = 0u;
     PID_Reset(&s_pid_l);
     PID_Reset(&s_pid_r);
+    s_duty_l = s_duty_r = 0u;
     Motor_Stop();
 }
 
@@ -186,6 +188,7 @@ void Chassis_Task(void)
     Chassis_Poll();
     if (s_state != CHASSIS_RUN && s_state != CHASSIS_STOPPING)
     {
+        s_duty_l = s_duty_r = 0u;
         Motor_Stop();
         return;
     }
@@ -203,6 +206,7 @@ void Chassis_Task(void)
     if (Chassis_CheckEncoders(elapsed) == 0u) { return; }
     duty_l = Chassis_Duty(s_target_l, s_speed_l, &s_pid_l, dt);
     duty_r = Chassis_Duty(s_target_r, s_speed_r, &s_pid_r, dt);
+    s_duty_l = (uint16_t)duty_l; s_duty_r = (uint16_t)duty_r;
 #if MOTOR_SIDE_SWAP
     Motor_SetDuty((int16_t)duty_r, (int16_t)duty_l);
 #else
@@ -221,4 +225,38 @@ void Chassis_GetTargetSpeed(float *left_mm_s, float *right_mm_s)
 {
     if (left_mm_s != 0) { *left_mm_s = s_target_l; }
     if (right_mm_s != 0) { *right_mm_s = s_target_r; }
+}
+
+
+uint8_t Chassis_SetPid(uint8_t side, uint8_t coefficient, uint16_t milli)
+{
+    PID_t *p;
+    static const uint16_t limits[3] = {20000u, 50000u, 2000u};
+    if (side > 1u || coefficient > 2u || milli > limits[coefficient])
+    { return CHASSIS_PID_INVALID; }
+    if (s_state != CHASSIS_IDLE || fabsf(s_speed_l) >= 8.0f || fabsf(s_speed_r) >= 8.0f)
+    { return CHASSIS_PID_NOT_STOPPED; }
+    p = side == 0u ? &s_pid_l : &s_pid_r;
+    if (coefficient == 0u) { p->kp = (float)milli / 1000.0f; }
+    else if (coefficient == 1u) { p->ki = (float)milli / 1000.0f; }
+    else { p->kd = (float)milli / 1000.0f; }
+    PID_Reset(p);
+    return CHASSIS_PID_OK;
+}
+
+uint8_t Chassis_GetPid(uint8_t side, uint8_t coefficient, uint16_t *milli)
+{
+    PID_t *p;
+    float value;
+    if (side > 1u || coefficient > 2u || milli == 0) { return 0u; }
+    p = side == 0u ? &s_pid_l : &s_pid_r;
+    value = coefficient == 0u ? p->kp : coefficient == 1u ? p->ki : p->kd;
+    *milli = (uint16_t)(value * 1000.0f + 0.5f);
+    return 1u;
+}
+
+void Chassis_GetDuty(uint16_t *left, uint16_t *right)
+{
+    if (left != 0) { *left = s_duty_l; }
+    if (right != 0) { *right = s_duty_r; }
 }
